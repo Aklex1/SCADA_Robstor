@@ -42,6 +42,15 @@ function Toasts() {
   return <div className="toasts">{toasts.map((t) => <div key={t.id} className={"toast " + t.kind}>{t.text}</div>)}</div>;
 }
 
+// service pages available to a role (tabs in the top bar)
+function servicePages(user) {
+  if (!user || user.role === "tablet") return [];
+  if (user.role === "user") return [["mine", "Мои приборы"], ["help", "Помощь"]];
+  return [["alarms", "Аварии"], ["journal", "Журнал"], ["runtime", "Наработка"],
+    ...(can(user, "admin") ? [["automation", "Автоматизация"], ["devices", "Устройства"], ["structure", "Структура"], ["controllers", "Контроллеры"], ["users", "Пользователи"], ["settings", "Настройки"]] : []),
+    ["help", "Помощь"]];
+}
+
 export default function App() {
   const { user, plant, states, alarms, ws, logout, act } = useStore();
   const [route, go] = useHashRoute();
@@ -59,7 +68,9 @@ export default function App() {
     const fl = floors.find((x) => x.id === f) || floors[0];
     const favFirst = user?.prefs?.favorites?.[0];
     const def = isUser ? "mine" : (favFirst && fl?.locations.some((l) => l.id === favFirst) ? favFirst : fl?.locations[0]?.id);
-    return [fl?.id, p || def];
+    // a link left from another user / another role (e.g. "#16/users" on a wall tablet) falls back to the default page
+    const ok = p && (fl?.locations.some((l) => l.id === p) || servicePages(user).some(([id]) => id === p));
+    return [fl?.id, ok ? p : def];
   }, [route, floors, user, isUser]);
 
   if (!user) return <><LoginPage /><Toasts /></>;
@@ -79,8 +90,7 @@ export default function App() {
   const hot = unacked.some((a) => a.severity === "critical" || a.severity === "major");
   const activeCritical = alarms.filter((a) => !a.cleared_at && a.severity === "critical");
 
-  const service = isTablet ? [] : isUser ? [["mine", "Мои приборы"]] : [["alarms", "Аварии"], ["journal", "Журнал"], ["runtime", "Наработка"],
-    ...(can(user, "admin") ? [["automation", "Автоматизация"], ["devices", "Устройства"], ["structure", "Структура"], ["controllers", "Контроллеры"], ["users", "Пользователи"], ["settings", "Настройки"]] : [])];
+  const service = servicePages(user);
 
   return (
     <div className={isTablet ? "tablet-mode" : undefined}>
@@ -95,7 +105,7 @@ export default function App() {
         <div className="spacer" />
         {!isTablet && (
           <nav className="svc" aria-label="Разделы">
-            {[...service, ["help", "Помощь"]].map(([id, name]) => (
+            {service.map(([id, name]) => (
               <button key={id} data-tour={id === "help" ? "help" : undefined} className={id === page ? "active" : ""} onClick={() => go(`${floorId}/${id}`)}>
                 {name}{id === "alarms" && unacked.length ? ` (${unacked.length})` : ""}
               </button>
