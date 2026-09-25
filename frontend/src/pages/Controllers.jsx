@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useStore } from "../store.jsx";
+import { Rs485Window, ZigbeeWindow } from "../components/ServiceTools.jsx";
 
 const TYPE_RU = { ha: "Home Assistant", jethub_mqtt: "JetHub MQTT", kitchen_vent: "JetHub вентиляция" };
 
@@ -74,6 +75,7 @@ export default function ControllersPage() {
   const { toast } = useStore();
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
+  const [svc, setSvc] = useState(null); // {kind: "zigbee" | "rs485", driver}
   const load = () => api("/api/controllers").then(setData).catch((e) => toast(e.message, "error"));
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
   if (!data) return <div className="muted">Загрузка…</div>;
@@ -106,6 +108,8 @@ export default function ControllersPage() {
       </div>
 
       {form && <Form initial={form} types={data.types} onDone={() => { setForm(null); load(); }} />}
+      {svc?.kind === "zigbee" && <ZigbeeWindow driver={svc.driver} onClose={() => setSvc(null)} />}
+      {svc?.kind === "rs485" && <Rs485Window driver={svc.driver} onClose={() => setSvc(null)} />}
 
       <section className="card" style={{ padding: 0, overflow: "auto" }}>
         <table>
@@ -122,6 +126,10 @@ export default function ControllersPage() {
                 <td>{c.devices}{c.automations?.length ? <div className="muted" style={{ fontSize: 12 }}>сценарии: {c.automations.length}</div> : null}</td>
                 <td className="mono muted">{c.id}</td>
                 <td className="row">
+                  {c.type === "jethub_mqtt" && c.enabled && <>
+                    <button onClick={() => setSvc({ kind: "zigbee", driver: c.id })} title="Сопряжение Zigbee-устройств и назначение ролей">Zigbee</button>
+                    <button onClick={() => setSvc({ kind: "rs485", driver: c.id })} title="Тест линии RS-485 и связи с ПЧ">RS-485</button>
+                  </>}
                   <button onClick={() => setForm({ ...c, secret: "" })}>Изменить</button>
                   <button onClick={() => toggle(c)}>{c.enabled ? "Отключить" : "Включить"}</button>
                   <button className="danger" onClick={() => del(c)}>Удалить</button>

@@ -1,0 +1,260 @@
+package drivers
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Zigbee service window (pairing) for a JetHub running Zigbee2MQTT:
+// open/close permit join, watch devices joining, rename a device to the name SCADA expects.
+
+type ZigbeeDevice struct {
+	IEEE        string `json:"ieee"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Model       string `json:"model"`
+	Vendor      string `json:"vendor"`
+	Description string `json:"description"`
+	Interviewed bool   `json:"interviewed"`
+	Supported   bool   `json:"supported"`
+}
+
+type ZigbeeEvent struct {
+	At      time.Time `json:"at"`
+	Type    string    `json:"type"` // device_joined | device_interview | device_announce | device_leave
+	IEEE    string    `json:"ieee"`
+	Name    string    `json:"name"`
+	Status  string    `json:"status,omitempty"`
+	Message string    `json:"message"`
+}
+
+type ZigbeeStatus struct {
+	Bridge    string         `json:"bridge"` // online | offline | "" (no Zigbee2MQTT seen)
+	Version   string         `json:"version,omitempty"`
+	Coord     string         `json:"coordinator,omitempty"`
+	PermitEnd *time.Time     `json:"permit_end,omitempty"` // pairing open until
+	Devices   []ZigbeeDevice `json:"devices"`
+	Events    []ZigbeeEvent  `json:"events"`
+}
+
+type zigbeeTracker struct {
+	bridge    string
+	version   string
+	coord     string
+	permitEnd time.Time
+	events    []ZigbeeEvent
+}
+
+// z2mBridge handles zigbee2mqtt/bridge/* topics (caller holds nothing; takes mu).
+func (h *Heating) z2mBridge(sub, payload string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	z := &h.zb
+	switch sub {
+	case "state":
+		var m struct{ State string }
+		if json.Unmarshal([]byte(payload), &m) == nil && m.State != "" {
+			z.bridge = m.State
+		} else {
+			z.bridge = strings.Trim(payload, `" `)
+		}
+	case "info":
+		var m struct {
+			Version     string `json:"version"`
+			PermitJoin  bool   `json:"permit_join"`
+			PermitEnd   int64  `json:"permit_join_end"` // ms epoch (Z2M 2.x)
+			Coordinator struct {
+				Type string `json:"type"`
+				Meta struct {
+					Revision any `json:"revision"`
+				} `json:"meta"`
+			} `json:"coordinator"`
+		}
+		if json.Unmarshal([]byte(payload), &m) != nil {
+			return
+		}
+		z.version = m.Version
+		z.coord = strings.TrimSpace(m.Coordinator.Type + " " + fmt.Sprint(m.Coordinator.Meta.Revision))
+		switch {
+		case !m.PermitJoin:
+			z.permitEnd = time.Time{}
+		case m.PermitEnd > 0:
+			z.permitEnd = time.UnixMilli(m.PermitEnd)
+		case z.permitEnd.IsZero():
+			z.permitEnd = time.Now().Add(254 * time.Second)
+		}
+	case "event":
+		var m struct {
+			Type string `json:"type"`
+			Data struct {
+				IEEE   string `json:"ieee_address"`
+				Name   string `json:"friendly_name"`
+				Status string `json:"status"`
+				Def    *struct {
+					Model  string `json:"model"`
+					Vendor string `json:"vendor"`
+				} `json:"definition"`
+			} `json:"data"`
+		}
+		if json.Unmarshal([]byte(payload), &m) != nil {
+			return
+		}
+		ev := ZigbeeEvent{At: time.Now(), Type: m.Type, IEEE: m.Data.IEEE, Name: m.Data.Name, Status: m.Data.Status}
+		switch m.Type {
+		case "device_joined":
+			ev.Message = "Устройство подключилось к сети"
+		case "device_interview":
+			ev.Message = map[string]string{"started": "Опрос устройства…", "successful": "Опрос завершён — устройство готово",
+				"failed": "Опрос не удался — повторите сопряжение"}[m.Data.Status]
+			if m.Data.Def != nil {
+				ev.Message += " (" + m.Data.Def.Vendor + " " + m.Data.Def.Model + ")"
+			}
+		case "device_announce":
+			ev.Message = "Устройство на связи"
+		case "device_leave":
+			ev.Message = "Устройство покинуло сеть"
+		default:
+			return
+		}
+		z.events = append(z.events, ev)
+		if len(z.events) > 50 {
+			z.events = z.events[len(z.events)-50:]
+		}
+	}
+}
+
+func (h *Heating) ZigbeeStatus() ZigbeeStatus {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := ZigbeeStatus{Bridge: h.zb.bridge, Version: h.zb.version, Coord: h.zb.coord, Devices: []ZigbeeDevice{},
+		Events: append([]ZigbeeEvent{}, h.zb.events...)}
+	if !h.zb.permitEnd.IsZero() && time.Now().Before(h.zb.permitEnd) {
+		t := h.zb.permitEnd
+		st.PermitEnd = &t
+	}
+	for _, d := range h.devices {
+		if d.Type == "Coordinator" {
+			continue
+		}
+		zd := ZigbeeDevice{IEEE: d.IEEE, Name: d.Name, Type: d.Type, Interviewed: d.Interviewed, Supported: d.Supported}
+		if d.Def != nil {
+			zd.Model, zd.Vendor, zd.Description = d.Def.Model, d.Def.Vendor, d.Def.Description
+		}
+		st.Devices = append(st.Devices, zd)
+	}
+	return st
+}
+
+// PermitJoin opens (seconds > 0, max 254) or closes (0) pairing on the whole Zigbee network.
+func (h *Heating) PermitJoin(seconds int) error {
+	if seconds < 0 || seconds > 254 {
+		return fmt.Errorf("время сопряжения 0…254 с")
+	}
+	b, _ := json.Marshal(map[string]int{"time": seconds})
+	if err := h.publish("zigbee2mqtt/bridge/request/permit_join", string(b)); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	if seconds == 0 {
+		h.zb.permitEnd = time.Time{}
+	} else {
+		h.zb.permitEnd = time.Now().Add(time.Duration(seconds) * time.Second)
+	}
+	h.mu.Unlock()
+	return nil
+}
+
+var z2mNameRe = regexp.MustCompile(`^[A-Za-z0-9_\-]{2,40}$`)
+
+// RenameZigbee gives a device (by IEEE address) the friendly name SCADA refers to (z2m:<name>/…).
+func (h *Heating) RenameZigbee(ieee, name string) error {
+	if !z2mNameRe.MatchString(name) {
+		return fmt.Errorf("имя: латиница, цифры, _ и -, 2…40 символов")
+	}
+	h.mu.Lock()
+	found := false
+	for _, d := range h.devices {
+		if d.Name == name && d.IEEE != ieee {
+			h.mu.Unlock()
+			return fmt.Errorf("имя %q уже занято устройством %s", name, d.IEEE)
+		}
+		found = found || d.IEEE == ieee
+	}
+	h.mu.Unlock()
+	if !found {
+		return fmt.Errorf("устройство %s не найдено в сети", ieee)
+	}
+	b, _ := json.Marshal(map[string]any{"from": ieee, "to": name, "homeassistant_rename": false})
+	return h.publish("zigbee2mqtt/bridge/request/device/rename", string(b))
+}
+
+// ---------------------------------------------------------------- RS-485 line test (Modbus bridge)
+
+type ModbusSlave struct {
+	Slave  int      `json:"slave"`
+	Online bool     `json:"online"`
+	Freq   *float64 `json:"freq,omitempty"`   // actual output frequency, Hz
+	Status *int     `json:"status,omitempty"` // 0x2002 bits
+	Fault  *int     `json:"fault,omitempty"`  // 0x2003 fault code
+}
+
+type ModbusBridge struct {
+	Base   string          `json:"base"`
+	Online bool            `json:"online"`
+	Slaves []ModbusSlave   `json:"slaves"`
+	Test   json.RawMessage `json:"test,omitempty"` // last line test result (from the bridge)
+}
+
+func (h *Heating) ModbusBridges() []ModbusBridge {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	bases := map[string]bool{}
+	for b := range h.bridges {
+		bases[b] = true
+	}
+	for b := range h.tests {
+		bases[b] = true
+	}
+	var out []ModbusBridge
+	for b := range bases {
+		mb := ModbusBridge{Base: b, Online: h.bridges[b], Test: h.tests[b], Slaves: []ModbusSlave{}}
+		for k, v := range h.vfds {
+			if !strings.HasPrefix(k, b+"/") {
+				continue
+			}
+			sl, _ := strconv.Atoi(k[len(b)+1:])
+			s := ModbusSlave{Slave: sl, Online: v.online}
+			if v.outFreq >= 0 {
+				f := float64(v.outFreq) / 100
+				s.Freq = &f
+			}
+			if v.status >= 0 {
+				st := v.status
+				s.Status = &st
+			}
+			if v.fault >= 0 {
+				f := v.fault
+				s.Fault = &f
+			}
+			mb.Slaves = append(mb.Slaves, s)
+		}
+		sort.Slice(mb.Slaves, func(i, j int) bool { return mb.Slaves[i].Slave < mb.Slaves[j].Slave })
+		out = append(out, mb)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Base < out[j].Base })
+	return out
+}
+
+// ModbusTest asks the bridge to probe the RS-485 line (slaves, optional address scan, all ports).
+func (h *Heating) ModbusTest(base string, slaves []int, scanTo int, allPorts bool) error {
+	if !strings.HasSuffix(base, "/modbus") || strings.ContainsAny(base, "#+ ") {
+		return fmt.Errorf("неверный мост %q", base)
+	}
+	b, _ := json.Marshal(map[string]any{"slaves": slaves, "scan_to": scanTo, "all_ports": allPorts})
+	return h.publish(base+"/bridge/test/set", string(b))
+}

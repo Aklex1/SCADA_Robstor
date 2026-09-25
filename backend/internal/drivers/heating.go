@@ -34,31 +34,43 @@ type Heating struct {
 	sink    Sink
 	online  func(bool)
 	devices []z2mDevice
-	vfds    map[string]*vfdState // "<base>/<slave>" -> last registers
-	bridges map[string]bool      // "<base>" -> modbus bridge online
+	vfds    map[string]*vfdState       // "<base>/<slave>" -> last registers
+	bridges map[string]bool            // "<base>" -> modbus bridge online
+	zb      zigbeeTracker              // Zigbee2MQTT bridge state / pairing (service window)
+	tests   map[string]json.RawMessage // "<base>" -> last RS-485 line test result
 }
 
-// VEDA VF-51 over Modbus RTU (old kitchen panel): 0x2000 frequency x100 (Hz), 0x2001 command.
+// VEDA VF-51 over Modbus RTU (manual ch.8, table 8-7.2):
+// 0x2000 set frequency x100 (R/W), 0x2001 command (WRITE ONLY: 1 start, 5 stop, 7 fault reset),
+// 0x2002 status (R: b0 running, b4 fault, b6 warning), 0x2003 fault code (R),
+// 0x2101 output frequency x100 (R, C00.01), 0x2102 output current (R, C00.02).
 const (
-	vfdRegFreq = 0x2000
-	vfdRegCmd  = 0x2001
-	vfdStart   = 1
-	vfdStop    = 5
-	vfdReset   = 7
-	vfdMaxHz   = 50.0 // 100 % = 50 Hz
+	vfdRegFreq    = 0x2000
+	vfdRegCmd     = 0x2001
+	vfdRegStatus  = 0x2002
+	vfdRegFault   = 0x2003
+	vfdRegOutFreq = 0x2101
+	vfdRegCurrent = 0x2102
+	vfdStart      = 1
+	vfdStop       = 5
+	vfdReset      = 7
+	vfdMaxHz      = 50.0 // 100 % = 50 Hz
 )
 
 type vfdState struct {
-	freq, cmd int // -1 = not read yet
-	online    bool
+	freq, status, fault, outFreq, current int // -1 = not read yet
+	online                                bool
 }
 
 type z2mDevice struct {
-	Name string `json:"friendly_name"`
-	IEEE string `json:"ieee_address"`
-	Type string `json:"type"`
-	Def  *struct {
+	Name        string `json:"friendly_name"`
+	IEEE        string `json:"ieee_address"`
+	Type        string `json:"type"`
+	Interviewed bool   `json:"interview_completed"`
+	Supported   bool   `json:"supported"`
+	Def         *struct {
 		Model       string `json:"model"`
+		Vendor      string `json:"vendor"`
 		Description string `json:"description"`
 		Exposes     []struct {
 			Type     string `json:"type"`
@@ -77,7 +89,7 @@ func NewHeating(url, user, pass string, log *slog.Logger) *Heating {
 // NewJetHubMQTT: same driver for any JetHub broker (Zigbee2MQTT + optional heating bridge).
 func NewJetHubMQTT(name, url, user, pass string, bridge bool, log *slog.Logger) *Heating {
 	return &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
-		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}}
+		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}, tests: map[string]json.RawMessage{}}
 }
 
 func (h *Heating) Name() string        { return h.name }
@@ -188,7 +200,11 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 		}
 		return
 	}
-	if strings.HasPrefix(rest, "bridge/") || strings.HasSuffix(rest, "/set") || strings.HasSuffix(rest, "/get") {
+	if sub, ok := strings.CutPrefix(rest, "bridge/"); ok {
+		h.z2mBridge(sub, payload)
+		return
+	}
+	if strings.HasSuffix(rest, "/set") || strings.HasSuffix(rest, "/get") {
 		return
 	}
 	if name, ok := strings.CutSuffix(rest, "/availability"); ok {
@@ -226,6 +242,8 @@ func (h *Heating) onModbus(base, rest, payload string, sink Sink) {
 	h.mu.Lock()
 	var changed []string
 	switch {
+	case len(p) == 3 && p[0] == "bridge" && p[1] == "test" && p[2] == "result":
+		h.tests[base] = json.RawMessage(payload)
 	case len(p) == 2 && p[0] == "bridge" && p[1] == "state":
 		h.bridges[base] = payload == "online"
 		for k := range h.vfds {
@@ -247,8 +265,14 @@ func (h *Heating) onModbus(base, rest, payload string, sink Sink) {
 		switch reg {
 		case vfdRegFreq:
 			v.freq = val
-		case vfdRegCmd:
-			v.cmd = val
+		case vfdRegStatus:
+			v.status = val
+		case vfdRegFault:
+			v.fault = val
+		case vfdRegOutFreq:
+			v.outFreq = val
+		case vfdRegCurrent:
+			v.current = val
 		}
 		changed = append(changed, base+"/"+p[0])
 	}
@@ -265,7 +289,7 @@ func (h *Heating) onModbus(base, rest, payload string, sink Sink) {
 func (h *Heating) vfd(key string) *vfdState {
 	v := h.vfds[key]
 	if v == nil {
-		v = &vfdState{freq: -1, cmd: -1}
+		v = &vfdState{freq: -1, status: -1, fault: -1, outFreq: -1, current: -1}
 		h.vfds[key] = v
 	}
 	return v
@@ -275,18 +299,23 @@ func (h *Heating) vfd(key string) *vfdState {
 func (h *Heating) vfdUpdate(key string, bridgeOn bool) Update {
 	v := h.vfds[key]
 	ref := "vfd:" + key
-	if v == nil || !v.online || !bridgeOn || v.cmd < 0 {
+	if v == nil || !v.online || !bridgeOn || v.status < 0 {
 		return Update{Ref: ref, Value: "unavailable"}
 	}
 	val := "off"
-	if v.cmd >= 1 && v.cmd <= 4 { // 1..4 = run commands (fwd/rev/jog); 5 = stop, 7 = reset
+	if v.status&1 != 0 { // bit 0: running
 		val = "on"
 	}
-	attrs := map[string]any{"command": v.cmd}
-	if v.freq >= 0 {
-		hz := float64(v.freq) / 100
-		attrs["freq"] = hz
-		attrs["speed"] = int(hz/vfdMaxHz*100 + 0.5)
+	attrs := map[string]any{"status": v.status, "vfd_fault": v.status&0x10 != 0, "vfd_warning": v.status&0x40 != 0}
+	if v.fault > 0 {
+		attrs["fault_code"] = v.fault
+	}
+	if v.freq >= 0 { // set point -> speed % (slider)
+		attrs["set_freq"] = float64(v.freq) / 100
+		attrs["speed"] = int(float64(v.freq)/100/vfdMaxHz*100 + 0.5)
+	}
+	if v.outFreq >= 0 { // actual output frequency
+		attrs["freq"] = float64(v.outFreq) / 100
 	}
 	return Update{Ref: ref, Value: val, Available: true, Attrs: attrs}
 }
@@ -310,6 +339,9 @@ func (h *Heating) vfdCommand(ref string, c Command) error {
 			if err = set(sl, vfdRegCmd, vfdStart); err == nil && freq <= 0 { // never start at 0 Hz
 				err = set(sl, vfdRegFreq, int(vfdMaxHz*100))
 			}
+			if err == nil {
+				go h.vfdStartWatch(base, sl, set)
+			}
 		case "off":
 			err = set(sl, vfdRegCmd, vfdStop)
 		case "reset":
@@ -328,6 +360,39 @@ func (h *Heating) vfdCommand(ref string, c Command) error {
 		}
 	}
 	return nil
+}
+
+// vfdStartWatch: if the VFD did not start (no running bit / no output frequency) or is in fault
+// some seconds after "start", send "fault reset" (0x2001 = 7, manual table 8-7.2) and start again (max 2 tries).
+func (h *Heating) vfdStartWatch(base, slave string, set func(string, int, int) error) {
+	key := base + "/" + slave
+	for try := 1; try <= 2; try++ {
+		time.Sleep(15 * time.Second)
+		h.mu.Lock()
+		v := h.vfds[key]
+		ok := v != nil && v.online && v.status >= 0 && v.status&1 != 0 && v.status&0x10 == 0 && v.outFreq > 0
+		fault, status, out := 0, -1, -1
+		if v != nil {
+			fault, status, out = v.fault, v.status, v.outFreq
+		}
+		h.mu.Unlock()
+		if ok {
+			return
+		}
+		if v == nil || !v.online {
+			h.log.Warn("vfd not answering after start", "vfd", key)
+			return
+		}
+		h.log.Warn("vfd did not start — fault reset and restart", "vfd", key, "try", try, "status", status, "fault_code", fault, "out_freq", out)
+		if set(slave, vfdRegCmd, vfdReset) != nil {
+			return
+		}
+		time.Sleep(2 * time.Second)
+		if set(slave, vfdRegCmd, vfdStart) != nil {
+			return
+		}
+	}
+	h.log.Error("vfd still not running after 2 fault resets", "vfd", key)
 }
 
 // Browse: mapped heating relays, raw relays and Zigbee devices of this JetHub.

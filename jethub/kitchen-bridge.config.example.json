@@ -1,15 +1,24 @@
 {
-  "_comment": "Kitchen RS-485 port 0 -> VEDA VF-51 VFDs. 0x2000 = frequency x100 (Hz), 0x2001 = command (1 start, 5 stop, 7 fault reset).",
+  "_comment": "Kitchen RS-485 port 0 -> VEDA VF-51 VFDs (manual ch.8, table 8-7.2). Read only: 0x2000 set freq x100 (8192), 0x2002 status bits (8194: b0 run, b4 fault, b6 warning), 0x2003 fault code (8195), 0x2101 output freq x100 (8449), 0x2102 output current (8450). Write only: 0x2001 command (8193: 1 start, 5 stop, 7 fault reset).",
   "port": "/dev/serial/by-id/usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_0171DC60-if00-port0",
   "baud": 9600,
   "parity": "N",
   "timeout": 0.5,
   "poll_s": 2,
+  "test_reg": 8194,
   "mqtt": { "host": "127.0.0.1", "port": 1883, "base": "kitchen/modbus" },
   "points": [
-    { "slave": 10, "reg": 8192, "write": true, "name": "ПЧ приток: частота x100" },
-    { "slave": 10, "reg": 8193, "write": true, "name": "ПЧ приток: команда" },
-    { "slave": 12, "reg": 8192, "write": true, "name": "ПЧ вытяжка: частота x100" },
-    { "slave": 12, "reg": 8193, "write": true, "name": "ПЧ вытяжка: команда" }
+    { "slave": 10, "reg": 8194, "name": "ПЧ приток: состояние" },
+    { "slave": 10, "reg": 8195, "name": "ПЧ приток: код неисправности" },
+    { "slave": 10, "reg": 8449, "name": "ПЧ приток: выходная частота x100" },
+    { "slave": 10, "reg": 8450, "name": "ПЧ приток: выходной ток" },
+    { "slave": 10, "reg": 8192, "write": true, "name": "ПЧ приток: заданная частота x100" },
+    { "slave": 10, "reg": 8193, "write": true, "poll": false, "name": "ПЧ приток: команда (только запись)" },
+    { "slave": 12, "reg": 8194, "name": "ПЧ вытяжка: состояние" },
+    { "slave": 12, "reg": 8195, "name": "ПЧ вытяжка: код неисправности" },
+    { "slave": 12, "reg": 8449, "name": "ПЧ вытяжка: выходная частота x100" },
+    { "slave": 12, "reg": 8450, "name": "ПЧ вытяжка: выходной ток" },
+    { "slave": 12, "reg": 8192, "write": true, "name": "ПЧ вытяжка: заданная частота x100" },
+    { "slave": 12, "reg": 8193, "write": true, "poll": false, "name": "ПЧ вытяжка: команда (только запись)" }
   ]
 }

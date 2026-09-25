@@ -71,7 +71,7 @@ floors:
               # Zigbee relays via Zigbee2MQTT. Logic = SCADA scenarios «Вентиляция кухни» and «Режим гриля».
               - {id: inlet, name: Приток, kind: fan, driver: kitchen_zb, ref: "vfd:kitchen/modbus/10", speed: true}
               - {id: outlet, name: Вытяжка, kind: fan, driver: kitchen_zb, ref: "vfd:kitchen/modbus/12", speed: true}
-              - {id: vfd_reset, name: Сброс аварии ПЧ, kind: action, driver: kitchen_zb, ref: "vfd:kitchen/modbus/10,12", actions: {reset: reset}}
+              - {id: vfd_reset, name: СБРОС АВАРИЙ ПЧ, kind: action, driver: kitchen_zb, ref: "vfd:kitchen/modbus/10,12", actions: {reset: reset}}
               - {id: klapan_grille, name: Клапан гриль, kind: valve, driver: kitchen_zb, ref: "z2m:klapan_grille/state"}
               - {id: klapan_parik, name: Клапан парик, kind: valve, driver: kitchen_zb, ref: "z2m:klapan_parik/state"}
           - id: equipment

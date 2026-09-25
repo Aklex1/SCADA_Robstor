@@ -3,6 +3,7 @@ import { api, daysLabel, DAYS, PRESETS } from "../api.js";
 import { can, canSys, displayName, SYSTEMS_RU, useStore } from "../store.jsx";
 import ModeSwitch from "./ModeSwitch.jsx";
 import { isOnState, stateRU } from "./Glyph.jsx";
+import { VfdResetButton, vfdResetNode } from "./ServiceTools.jsx";
 
 const KIND_RU = { light: "Освещение", relay: "Реле", fan: "Вентилятор", valve: "Клапан", vent: "Вентиляция",
   cover: "Штора", action: "Привод (команды)", climate: "Кондиционер", sensor: "Датчик" };
@@ -30,8 +31,15 @@ function SpeedSlider({ st, disabled, onSet }) {
   );
 }
 
+// VFD behind the Modbus bridge: "vfd:<base>/<slave>" -> fault reset node of that bridge
+function vfdOf(node) {
+  if (!node.ref?.startsWith("vfd:")) return null;
+  const k = node.ref.slice(4), i = k.lastIndexOf("/");
+  return { base: k.slice(0, i), slave: k.slice(i + 1) };
+}
+
 function Controls({ node, st, disabled }) {
-  const { act } = useStore();
+  const { act, nodes } = useStore();
   const c = (a, v) => act.command(node.full_id, a, v);
   const on = isOnState(node.kind, st?.value);
   switch (node.kind) {
@@ -82,14 +90,18 @@ function Controls({ node, st, disabled }) {
           {node.unit && !isNaN(parseFloat(o)) ? `${parseFloat(o)} ${node.unit}` : o}
         </button>))}</div>;
     }
-    default:
+    default: {
+      const vfd = node.kind === "fan" ? vfdOf(node) : null;
       return <div style={{ display: "grid", gap: 12 }}>
+        {vfd && st?.attrs?.vfd_fault && <div className="err">Авария ПЧ{st.attrs.fault_code ? ` — код ${st.attrs.fault_code}` : ""}. Нажмите «Сброс аварий ПЧ»; при пуске SCADA сбрасывает аварию сама (до 2 попыток).</div>}
         <div className="row">
           <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")}>ВКЛ</button>
           <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>ВЫКЛ</button>
         </div>
         {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
+        {vfd && <div><VfdResetButton node={vfdResetNode(nodes, vfd.base, vfd.slave)} /></div>}
       </div>;
+    }
   }
 }
 
@@ -251,7 +263,9 @@ export default function NodeDrawer({ id, onClose }) {
         <div className="kv">
           <span>Состояние</span><span className="big-state">{stateRU(node.kind, st, node)}</span>
           {st?.attrs?.current_temperature != null && <><span>Температура</span><span>{st.attrs.current_temperature}°</span></>}
-          {st?.attrs?.freq != null && <><span>Частота</span><span>{st.attrs.freq} Гц</span></>}
+          {st?.attrs?.freq != null && <><span>{st?.attrs?.set_freq != null ? "Частота (факт)" : "Частота"}</span><span>{st.attrs.freq} Гц</span></>}
+          {st?.attrs?.set_freq != null && <><span>Частота (задание)</span><span>{st.attrs.set_freq} Гц</span></>}
+          {st?.attrs?.vfd_fault != null && <><span>Состояние ПЧ</span><span>{st.attrs.vfd_fault ? <b style={{ color: "var(--red)" }}>АВАРИЯ{st.attrs.fault_code ? ` (код ${st.attrs.fault_code})` : ""}</b> : st.attrs.vfd_warning ? "предупреждение" : "исправен"}</span></>}
           {st?.attrs?.mode && <><span>Режим контроллера</span><span>{st.attrs.mode}</span></>}
           <span>Изменено</span><span>{fmt(st?.changed)}</span>
           <span>Источник</span><span className="mono">{node.driver} · {node.ref || Object.values(node.actions || {})[0]}</span>
