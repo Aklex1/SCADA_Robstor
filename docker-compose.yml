@@ -35,7 +35,6 @@ services:
       BACKUP_DIR: /app/data/backups           # daily pg_dump + secret.key, 14 days (BACKUP_DIR: "off" to disable)
       # SCADA_SECRET_KEY: <64 hex chars>      # alternative to the key file
     volumes:
-      - ./secrets.env:/app/secrets.env:ro     # used once: controllers are migrated into the DB (encrypted)
       - ./config:/app/config:ro               # plant.yaml can be edited without rebuild
       - ./data:/app/data                      # secret.key — back it up together with the database
     logging:

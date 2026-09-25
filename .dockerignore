@@ -6,3 +6,5 @@ discovery/raw
 secrets.env
 .env
 secret.key
+backups
+logs

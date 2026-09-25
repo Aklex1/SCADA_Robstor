@@ -15,7 +15,7 @@ COPY backend/ ./
 RUN go build -trimpath -ldflags="-s -w" -o /scada ./cmd/scada
 
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tzdata postgresql16-client && adduser -D -H scada
+RUN apk add --no-cache ca-certificates tzdata postgresql16-client && adduser -D -H -u 1000 scada
 WORKDIR /app
 COPY --from=api /scada /app/scada
 COPY --from=web /web/dist /app/web
