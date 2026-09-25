@@ -82,7 +82,7 @@ type TypeDef struct {
 	Type        string     `json:"type"`
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
-	Inputs      []RoleDef  `json:"inputs"`
+	Inputs      []RoleDef  `json:"inputs"` // never nil in JSON (see init: the UI maps over it)
 	Outputs     []RoleDef  `json:"outputs"`
 	Params      []ParamDef `json:"params"`
 }

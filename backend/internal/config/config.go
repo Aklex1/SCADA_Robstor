@@ -70,7 +70,7 @@ type HeatZone struct {
 }
 
 type AlarmSpec struct {
-	When     string   `yaml:"when" json:"when"`         // state value that raises the alarm
+	When     string   `yaml:"when" json:"when"`         // state value that raises the alarm; "offline" = the device dropped off
 	Above    *float64 `yaml:"above" json:"above"`       // numeric high limit
 	Below    *float64 `yaml:"below" json:"below"`       // numeric low limit
 	Severity string   `yaml:"severity" json:"severity"` // info | warning | major | critical

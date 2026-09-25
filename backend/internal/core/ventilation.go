@@ -19,6 +19,7 @@ func init() {
 	Types = append(Types,
 		TypeDef{Type: "vent_schedule", Title: "Вентиляция по расписанию (скорость ПЧ)",
 			Description: "Приток и вытяжка с частотными преобразователями. В окне работы (дни и время) вентиляторы работают с заданной скоростью, вне окна — остановлены. Во время «Режима гриля» уступает ему управление.",
+			Inputs:      []RoleDef{},
 			Outputs: []RoleDef{{Role: "inlet", Title: "Приток", Kinds: []string{"fan"}, Optional: true},
 				{Role: "outlet", Title: "Вытяжка", Kinds: []string{"fan"}, Optional: true}},
 			Params: []ParamDef{

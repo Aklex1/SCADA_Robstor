@@ -209,6 +209,15 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 	}
 	if name, ok := strings.CutSuffix(rest, "/availability"); ok {
 		on := payload == "online" || strings.Contains(payload, `"online"`)
+		if on { // back online: show its last known state at once
+			h.mu.Lock()
+			last, has := h.cache["zigbee2mqtt/"+name]
+			h.mu.Unlock()
+			if has {
+				h.onZ2M(name, last, sink)
+			}
+			return
+		}
 		if !on {
 			for _, prop := range []string{"state", "temperature", "humidity", "state_l1", "state_l2", "state_l3"} {
 				sink(Update{Ref: "z2m:" + name + "/" + prop, Value: "unavailable"})

@@ -248,14 +248,14 @@ export function AutomationEditor({ initial, onClose }) {
       </div>
 
       <h3>Входы</h3>
-      {td.inputs.map((r) => (
+      {(td.inputs || []).map((r) => (
         <div key={r.role} className="row"><span className="field-title">{r.title}</span>
           <SinglePicker role={r} value={a.inputs?.[r.role]} disabled={d} onChange={(v) => setIn(r.role, v)} />
         </div>
       ))}
 
       <h3>Управляемые устройства</h3>
-      {td.outputs.map((r) => (
+      {(td.outputs || []).map((r) => (
         <div key={r.role} style={{ display: "grid", gap: 6, marginBottom: 8 }}>
           <span className="field-title">{r.title}{r.optional ? " (необязательно)" : ""}</span>
           {r.multi
@@ -266,7 +266,7 @@ export function AutomationEditor({ initial, onClose }) {
 
       <h3>Параметры</h3>
       <div className="form-grid">
-        {td.params.map((p) => (
+        {(td.params || []).map((p) => (
           <label key={p.key} style={p.kind === "levels" ? { gridColumn: "1 / -1" } : undefined}>
             {p.title}{p.unit ? `, ${p.unit}` : ""}
             {p.kind === "number" && <input type="number" step={p.step || 0.1} value={a.params?.[p.key] ?? p.default}
@@ -345,7 +345,7 @@ export function AutomationsPage() {
     const td = autoTypes.find((t) => t.type === newType);
     if (!td) return;
     setEdit({ id: 0, type: td.type, name: "", location: locs[0]?.id, enabled: false, inputs: {}, outputs: {},
-      params: Object.fromEntries(td.params.map((p) => [p.key, p.default])) });
+      params: Object.fromEntries((td.params || []).map((p) => [p.key, p.default])) });
   };
 
   return (

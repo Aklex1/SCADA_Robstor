@@ -92,6 +92,19 @@ func (a *Alarms) evaluate(ctx context.Context) {
 		if !online[n.Driver] {
 			continue // covered by the driver alarm
 		}
+		if r := n.Alarm; r != nil && strings.EqualFold(r.When, "offline") && !st.Available && st.Value != "unknown" {
+			// the device itself is the signal (e.g. a relay powered from the freezer breaker drops off the network)
+			sev, msg := r.Severity, r.Message
+			if sev == "" {
+				sev = "critical"
+			}
+			if msg == "" {
+				msg = "пропала связь"
+			}
+			conds = append(conds, cond{code: "rule:" + id, severity: sev, node: id, location: n.Location,
+				delay: time.Duration(r.DelaySec) * time.Second, message: fmt.Sprintf("%s: %s", n.Name, msg)})
+			continue
+		}
 		if !st.Available && st.Value != "unknown" {
 			conds = append(conds, cond{code: "offline:" + id, severity: "warning", node: id, location: n.Location, delay: offlineDelay,
 				message: fmt.Sprintf("%s: нет связи с устройством", n.Name)})

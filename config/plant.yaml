@@ -85,7 +85,9 @@ floors:
                 kind: relay
                 driver: kitchen_zb
                 ref: "z2m:morozilka_power/state"
-                alarm: {when: "off", severity: critical, message: "Пропало питание морозильной камеры"}
+                # the ZBMINIR2 relay is fed from the freezer breaker and only monitors it (its output is not used):
+                # breaker tripped -> relay drops off the Zigbee network -> critical alarm. The relay state (on/off) means nothing.
+                alarm: {when: "offline", severity: critical, message: "Пропало питание морозильной камеры (автомат отключён)", delay_sec: 30}
 
       - id: office
         name: Офис
