@@ -65,6 +65,16 @@ function Vent({ on }) {
   );
 }
 
+// power monitor: a plug
+function Plug({ on }) {
+  return (
+    <g>
+      <path className="glyph" d="M-6 -14 v8 M6 -14 v8 M-11 -6 h22 v6 a11 11 0 0 1 -22 0 z M0 11 v6" />
+      {on && <circle cx="0" cy="3" r="2.5" className="glyph fill" />}
+    </g>
+  );
+}
+
 // speed preset: 4 rising bars, the first `level` filled
 function Speed({ level = 1, on }) {
   return (
@@ -139,6 +149,7 @@ function Thermo() {
 export default function Glyph({ kind, value, on, level }) {
   switch (kind) {
     case "preset": return <Speed level={level} on={on} />;
+    case "power": return <Plug on={on} />;
     case "fan": return <Fan on={on} />;
     case "valve": return <Radiator on={on} />;
     case "light": return <Bulb on={on} />;
@@ -152,8 +163,11 @@ export default function Glyph({ kind, value, on, level }) {
   }
 }
 
+// nothing to switch: sensors and power monitors
+export const readOnlyKind = (kind) => kind === "sensor" || kind === "power";
+
 export const isOnState = (kind, v) => {
-  if (["light", "relay", "fan", "valve", "vent", "preset"].includes(kind)) return v === "on";
+  if (["light", "relay", "fan", "valve", "vent", "preset", "power"].includes(kind)) return v === "on";
   if (kind === "climate") return v && !["off", "unavailable", "unknown"].includes(v);
   if (kind === "cover") return v === "open" || v === "opening";
   if (kind === "select") return ["Мин", "Сред", "Макс"].includes(v);
@@ -164,6 +178,7 @@ export const stateRU = (kind, st, node) => {
   if (!st) return "—";
   const v = st.value;
   if (!st.available || v === "unavailable") return "нет связи";
+  if (kind === "power") return v === "on" ? "питание есть" : v === "off" ? "нет питания" : v;
   if (kind === "preset") return `${parseFloat(node?.option) || node?.option || ""}${node?.unit ? " " + node.unit : ""}${v === "on" ? " · выбрана" : ""}`;
   if (kind === "vent" && (v === "on" || v === "off")) return v === "on" ? "работает" : "стоп";
   if (kind === "select") return node?.unit && !isNaN(parseFloat(v)) ? `${parseFloat(v)} ${node.unit}` : v;

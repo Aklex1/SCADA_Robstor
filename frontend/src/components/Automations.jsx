@@ -56,7 +56,7 @@ export function Stepper({ value, onChange, step = 0.5, disabled, unit = "°" }) 
 
 function Card({ a, td }) {
   const { user, modes, act, nodes } = useStore();
-  const ids = outIds(a).filter((id) => nodes[id] && nodes[id].kind !== "sensor");
+  const ids = outIds(a).filter((id) => nodes[id] && nodes[id].kind !== "sensor" && nodes[id].kind !== "power");
   const isOp = can(user, "operator") && ids.every((id) => canSys(user, nodes[id].system));
   const modeIds = a.type === "ac" ? (a.outputs.climate || []) : ids;
   const mode = aggregateMode(modeIds, modes);

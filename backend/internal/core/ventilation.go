@@ -28,7 +28,7 @@ func init() {
 			}},
 		TypeDef{Type: "boost", Title: "Режим гриля (форсаж вентиляции по сигналу)",
 			Description: "Когда сигнал включается (например, питание гриля), вентиляторы на заданное время переходят на полную скорость, клапаны переключаются. Режим заканчивается, когда сигнал выключится или выйдет время: клапаны «после режима» открываются, вентиляцией снова управляет расписание. Работает, только если вентиляторы в режиме «Авто».",
-			Inputs:      []RoleDef{{Role: "trigger", Title: "Сигнал (включение гриля)", Kinds: []string{"relay", "light", "fan", "valve", "vent", "sensor"}}},
+			Inputs:      []RoleDef{{Role: "trigger", Title: "Сигнал (включение гриля)", Kinds: []string{"power", "relay", "light", "fan", "valve", "vent", "sensor"}}},
 			Outputs: []RoleDef{{Role: "fans", Title: "Вентиляторы (форсаж)", Kinds: []string{"fan"}, Multi: true},
 				{Role: "open", Title: "Открыть на время режима", Kinds: onoffKinds, Multi: true, Optional: true},
 				{Role: "close", Title: "Закрыть на время режима", Kinds: onoffKinds, Multi: true, Optional: true},

@@ -108,6 +108,9 @@ type Node struct {
 	target    string // segment from override
 }
 
+// ReadOnly: nothing to switch — sensors and "power" monitors (value = the device is powered / on the network).
+func (n *Node) ReadOnly() bool { return n.Kind == "sensor" || n.Kind == "power" }
+
 // Switchable kinds are counted for runtime (наработка) and can be scheduled.
 func (n *Node) Switchable() bool {
 	switch n.Kind {

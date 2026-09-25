@@ -25,7 +25,7 @@ type Devices struct {
 func NewDevices(h *Hub, plantPath string) *Devices { return &Devices{hub: h, path: plantPath} }
 
 var validKinds = map[string]bool{"light": true, "relay": true, "fan": true, "valve": true, "vent": true,
-	"cover": true, "climate": true, "sensor": true, "select": true, "action": true}
+	"cover": true, "climate": true, "sensor": true, "select": true, "action": true, "power": true}
 
 var ErrBadRequest = errors.New("неверные параметры")
 

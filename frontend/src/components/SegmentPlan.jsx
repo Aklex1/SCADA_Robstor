@@ -3,7 +3,7 @@
 // come from the segment layout (admin, "Изменить расположение").
 // In edit mode tiles can be dragged (mouse: press+move, touch: long press).
 import React, { useLayoutEffect, useRef, useState } from "react";
-import Glyph, { isOnState, stateRU } from "./Glyph.jsx";
+import Glyph, { isOnState, readOnlyKind, stateRU } from "./Glyph.jsx";
 import { can, canSys, displayName, useStore } from "../store.jsx";
 
 const GAP = 12;
@@ -198,11 +198,11 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
                       onPointerDown={(e) => onDown(e, n)}
                       onClick={() => onClick(n)}
                       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onSelect(n.full_id)}>
-                      <title>{`${displayName(user, n)} — ${stateRU(n.kind, st, n)}${n.kind !== "sensor" ? (auto ? " · автомат" : " · ручной") : ""}${n.hidden ? " · скрыт" : ""}`}</title>
+                      <title>{`${displayName(user, n)} — ${stateRU(n.kind, st, n)}${!readOnlyKind(n.kind) ? (auto ? " · автомат" : " · ручной") : ""}${n.hidden ? " · скрыт" : ""}`}</title>
                       {dropBefore && <line className="drop-mark" x1={-z.step / 2 + 2} y1={-m.R - 6} x2={-z.step / 2 + 2} y2={m.R + 30} />}
                       <circle className="ring" r={m.R} />
                       <g transform={`scale(${scale})`}><Glyph kind={n.kind} value={st?.value} on={on && !offline} level={n.level} /></g>
-                      {n.kind !== "sensor" && m.R >= 26 && (
+                      {!readOnlyKind(n.kind) && m.R >= 26 && (
                         <g transform={`translate(${m.R * 0.74},${-m.R * 0.74})`}>
                           <circle className={"mode-dot " + (auto ? "auto" : "manual")} r="9" />
                           <text className="mode-txt" y="3.5">{auto ? "А" : "Р"}</text>

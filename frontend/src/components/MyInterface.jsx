@@ -57,7 +57,7 @@ export function MyInterfaceModal({ onClose, first }) {
           <input placeholder="Поиск" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="pick-list" style={{ maxHeight: "55vh" }}>
             {locs.map((l) => l.segments.map((s) => {
-              const nodes = (s.nodes || []).filter((n) => !n.hidden && n.kind !== "sensor" && canSys(user, n.system) &&
+              const nodes = (s.nodes || []).filter((n) => !n.hidden && n.kind !== "sensor" && n.kind !== "power" && canSys(user, n.system) &&
                 (!q || (n.name + displayName(user, n)).toLowerCase().includes(q.toLowerCase())));
               if (!nodes.length) return null;
               return (

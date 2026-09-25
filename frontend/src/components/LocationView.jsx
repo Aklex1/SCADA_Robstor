@@ -11,7 +11,7 @@ import { isOnState } from "./Glyph.jsx";
 const PRESETS = [["auto", "Авто"], ["compact", "Плотно"], ["rows", "Зоны строками"], ["columns", "Зоны в 2 колонки"]];
 
 function controllable(seg) {
-  return (seg.nodes || []).filter((n) => n.kind !== "sensor" && !n.hidden).map((n) => n.full_id);
+  return (seg.nodes || []).filter((n) => n.kind !== "sensor" && n.kind !== "power" && !n.hidden).map((n) => n.full_id);
 }
 
 // Drag & drop of devices inside a location (edit mode). The ghost follows the pointer;

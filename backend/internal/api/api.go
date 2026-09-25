@@ -560,7 +560,7 @@ func nodeIDs(segs []*config.Segment) []string {
 	var ids []string
 	for _, s := range segs {
 		for _, n := range s.Nodes {
-			if n.Kind != "sensor" {
+			if !n.ReadOnly() {
 				ids = append(ids, n.FullID)
 			}
 		}
@@ -639,7 +639,7 @@ func (a *API) saveSchedule(w http.ResponseWriter, r *http.Request) {
 		x.ID, _ = strconv.ParseInt(id, 10, 64)
 	}
 	n := a.Hub.P().Nodes[x.NodeID]
-	if n == nil || n.Kind == "sensor" {
+	if n == nil || n.ReadOnly() {
 		fail(w, 400, "неизвестный или неуправляемый узел")
 		return
 	}

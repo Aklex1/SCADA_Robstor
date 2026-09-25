@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, daysLabel, DAYS, PRESETS } from "../api.js";
 import { can, canSys, displayName, SYSTEMS_RU, useStore } from "../store.jsx";
 import ModeSwitch from "./ModeSwitch.jsx";
-import { isOnState, stateRU } from "./Glyph.jsx";
+import { isOnState, readOnlyKind, stateRU } from "./Glyph.jsx";
 import { VfdResetButton, vfdResetNode } from "./ServiceTools.jsx";
 
 const KIND_RU = { light: "Освещение", relay: "Реле", fan: "Вентилятор", valve: "Клапан", vent: "Вентиляция",
@@ -44,6 +44,8 @@ function Controls({ node, st, disabled }) {
   const on = isOnState(node.kind, st?.value);
   switch (node.kind) {
     case "sensor": return null;
+    case "power": return <div className="muted">Контроль питания: реле подключено параллельно автомату и само ничего не включает.
+      «Питание есть» — реле на связи в Zigbee-сети, «нет питания» — пропало (обновляется примерно за минуту).</div>;
     case "cover":
       return <div className="row"><button disabled={disabled} onClick={() => c("open")}>▲ Открыть</button>
         <button disabled={disabled} onClick={() => c("stop")}>■ Стоп</button>
@@ -272,7 +274,7 @@ export default function NodeDrawer({ id, onClose }) {
           <span>Управление</span><span>{unlocked ? <span className="badge unlock">разрешено</span> : <span className="badge lock">заблокировано</span>}</span>
         </div>
 
-        {node.kind !== "sensor" && (
+        {!readOnlyKind(node.kind) && (
           <div className="section">
             <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
               <h3 style={{ margin: 0 }}>Режим узла</h3>
@@ -285,7 +287,7 @@ export default function NodeDrawer({ id, onClose }) {
 
         <MyAlias node={node} />
 
-        {node.kind !== "sensor" && isOp && <Schedules node={node} disabled={!isOp} />}
+        {!readOnlyKind(node.kind) && isOp && <Schedules node={node} disabled={!isOp} />}
 
         {can(user, "admin") && <AdminDevice node={node} onClose={onClose} />}
 

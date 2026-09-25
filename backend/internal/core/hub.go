@@ -431,7 +431,7 @@ func numEq(a, b *float64) bool {
 
 func isOn(kind, v string) bool {
 	switch kind {
-	case "light", "relay", "fan", "valve", "vent", "preset":
+	case "light", "relay", "fan", "valve", "vent", "preset", "power":
 		return v == "on"
 	case "climate":
 		return v != "off" && v != "unavailable" && v != "unknown" && v != ""
@@ -519,7 +519,7 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 	if n == nil {
 		return ErrUnknownNode
 	}
-	if n.Kind == "sensor" {
+	if n.ReadOnly() {
 		return ErrReadOnly
 	}
 	if !h.ControlEnabled(n.Segment) {
@@ -575,7 +575,7 @@ func actionRU(a string) string {
 func (h *Hub) SetModes(ctx context.Context, a Actor, ids []string, auto bool, scope string) error {
 	var valid []string
 	for _, id := range ids {
-		if n := h.P().Nodes[id]; n != nil && n.Kind != "sensor" {
+		if n := h.P().Nodes[id]; n != nil && !n.ReadOnly() {
 			valid = append(valid, id)
 		}
 	}

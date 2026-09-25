@@ -209,6 +209,8 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 	}
 	if name, ok := strings.CutSuffix(rest, "/availability"); ok {
 		on := payload == "online" || strings.Contains(payload, `"online"`)
+		// power monitor: a relay fed from the monitored line — on the network = powered
+		sink(Update{Ref: "z2m:" + name + "/@power", Value: map[bool]string{true: "on", false: "off"}[on], Available: true})
 		if on { // back online: show its last known state at once
 			h.mu.Lock()
 			last, has := h.cache["zigbee2mqtt/"+name]
