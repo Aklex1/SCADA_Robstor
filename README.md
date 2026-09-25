@@ -42,7 +42,8 @@
    ```bash
    DB_PASSWORD=<надёжный пароль БД>
    ```
-3. **Перенести ключ** с Windows-ПК: `C:\SCADA\backups\<последняя дата>\secret.key` → `/opt/scada/data/secret.key` (права `600`).
+3. **Перенести ключ** с Windows-ПК: `C:\SCADA\backups\<последняя дата>\secret.key` → `/opt/scada/data/secret.key`, затем
+   `sudo chown -R 1000:1000 data && chmod 600 data/secret.key` (в контейнере SCADA работает от uid 1000).
 4. **Поднять БД и восстановить копию** (`scada.dump` из той же папки копии):
    ```bash
    docker compose up -d db
