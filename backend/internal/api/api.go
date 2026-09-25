@@ -28,18 +28,19 @@ import (
 )
 
 type API struct {
-	Hub       *core.Hub
-	Alarms    *core.Alarms
-	Scheduler *core.Scheduler
-	Auto      *core.Engine
-	Bot       *telegram.Bot
-	Devices   *core.Devices
-	Ctrls     *core.Controllers
-	Auth      *auth.Auth
-	Store     *store.Store
-	Log       *slog.Logger
-	WebDir    string
-	TZ        *time.Location
+	Hub         *core.Hub
+	Alarms      *core.Alarms
+	Scheduler   *core.Scheduler
+	Auto        *core.Engine
+	Bot         *telegram.Bot
+	Devices     *core.Devices
+	Ctrls       *core.Controllers
+	CtrlBackups *core.CtrlBackups
+	Auth        *auth.Auth
+	Store       *store.Store
+	Log         *slog.Logger
+	WebDir      string
+	TZ          *time.Location
 }
 
 func (a *API) Handler() http.Handler {
@@ -92,6 +93,9 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("POST /api/controllers", a.need(auth.Admin, a.controllerSave))
 	priv.HandleFunc("PUT /api/controllers/{id}", a.need(auth.Admin, a.controllerSave))
 	priv.HandleFunc("DELETE /api/controllers/{id}", a.need(auth.Admin, a.controllerDelete))
+	priv.HandleFunc("GET /api/controller-backups", a.need(auth.Admin, a.ctrlBackupList))
+	priv.HandleFunc("PUT /api/controller-backups/{id}", a.need(auth.Admin, a.ctrlBackupSave))
+	priv.HandleFunc("POST /api/controller-backups/{id}/run", a.need(auth.Admin, a.ctrlBackupRun))
 	priv.HandleFunc("GET /api/zigbee/{driver}", a.need(auth.Admin, a.zigbeeGet))
 	priv.HandleFunc("GET /api/modbus/{driver}", a.need(auth.Admin, a.modbusGet))
 	priv.HandleFunc("POST /api/modbus/{driver}/test", a.need(auth.Admin, a.modbusTest))

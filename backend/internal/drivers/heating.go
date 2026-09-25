@@ -144,7 +144,7 @@ func (h *Heating) Resync() {
 
 func (h *Heating) onMessage(topic, payload string, store bool) {
 	h.mu.Lock()
-	if store {
+	if store && !strings.HasPrefix(topic, "zigbee2mqtt/bridge/response/") { // responses (e.g. backup zip) are not state
 		h.cache[topic] = payload
 	}
 	sink, online := h.sink, h.online

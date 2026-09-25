@@ -48,6 +48,7 @@ type zigbeeTracker struct {
 	coord     string
 	permitEnd time.Time
 	events    []ZigbeeEvent
+	backupCh  chan string // waiting ExportConfig: bridge/response/backup
 }
 
 // z2mBridge handles zigbee2mqtt/bridge/* topics (caller holds nothing; takes mu).
@@ -56,6 +57,13 @@ func (h *Heating) z2mBridge(sub, payload string) {
 	defer h.mu.Unlock()
 	z := &h.zb
 	switch sub {
+	case "response/backup":
+		if z.backupCh != nil {
+			select {
+			case z.backupCh <- payload:
+			default:
+			}
+		}
 	case "state":
 		var m struct{ State string }
 		if json.Unmarshal([]byte(payload), &m) == nil && m.State != "" {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -117,6 +118,16 @@ func main() {
 	go auto.Run(ctx)
 	go bot.Run(ctx)
 	go core.RunHeartbeat(ctx, hub, time.Minute, log)
+	ctrlBackupDir := env.Get("CONTROLLER_BACKUP_DIR", "")
+	if ctrlBackupDir == "" {
+		base := env.Get("BACKUP_DIR", "backups")
+		if base == "off" {
+			base = "backups"
+		}
+		ctrlBackupDir = filepath.Join(base, "controllers")
+	}
+	ctrlBackups := core.NewCtrlBackups(hub, ctrlBackupDir, log)
+	go ctrlBackups.RunScheduler(ctx)
 	if dir := env.Get("BACKUP_DIR", "backups"); dir != "off" {
 		keep, hour := 14, 3
 		fmt.Sscan(env.Get("BACKUP_KEEP_DAYS", "14"), &keep)
@@ -132,7 +143,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr: env.Get("LISTEN", ":8090"),
-		Handler: (&api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, Auth: au, Store: st, Log: log,
+		Handler: (&api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
 			WebDir: env.Get("WEB_DIR", "web"), TZ: tz}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -6,6 +6,51 @@ import { Rs485Window, ZigbeeWindow } from "../components/ServiceTools.jsx";
 
 const TYPE_RU = { ha: "Home Assistant", jethub_mqtt: "JetHub MQTT", kitchen_vent: "JetHub вентиляция" };
 
+const PERIODS = [[1, "каждый день"], [3, "раз в 3 дня"], [7, "раз в неделю"], [14, "раз в 2 недели"], [30, "раз в месяц"]];
+
+// scheduled backup of the controller's full configuration
+function BackupCell({ c, b, reload }) {
+  const { toast } = useStore();
+  const [busy, setBusy] = useState(false);
+  if (!b) return <span className="muted">—</span>;
+  if (!b.supported) return <span className="muted" title="Для этого типа контроллера выгрузка конфигурации не поддерживается">не поддерживается</span>;
+  const save = async (cfg) => {
+    try { await api(`/api/controller-backups/${encodeURIComponent(c.id)}`, { method: "PUT", body: { ...b.config, ...cfg } }); reload(); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  const run = async () => {
+    setBusy(true);
+    try {
+      const st = await api(`/api/controller-backups/${encodeURIComponent(c.id)}/run`, { method: "POST" });
+      toast(`Бэкап готов: ${st.files} файлов`);
+    } catch (e) { toast(e.message, "error"); }
+    setBusy(false); reload();
+  };
+  const st = b.status || {};
+  const fmtD = (t) => new Date(t).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return (
+    <div style={{ display: "grid", gap: 4, minWidth: 210 }}>
+      <label className="row" style={{ gap: 6 }}>
+        <input type="checkbox" checked={b.config.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
+        <select value={b.config.days} disabled={!b.config.enabled} onChange={(e) => save({ days: Number(e.target.value) })}>
+          {PERIODS.map(([d, t]) => <option key={d} value={d}>{t}</option>)}
+        </select>
+      </label>
+      <div className="row" style={{ gap: 6 }}>
+        <button disabled={busy || b.running || !c.enabled} onClick={run} title="Выгрузить полную конфигурацию сейчас">{busy || b.running ? "Выгрузка…" : "Сделать сейчас"}</button>
+      </div>
+      {st.at && (
+        <div style={{ fontSize: 11 }} title={st.dir || st.error}>
+          {st.ok ? <span style={{ color: "var(--green)" }}>✓ {fmtD(st.at)} · {st.files} файлов, {(st.bytes / 1024).toFixed(0)} КБ</span>
+            : <span style={{ color: "var(--red)" }}>✗ {fmtD(st.at)}: {st.error}</span>}
+          {st.note && <div className="muted" title={st.note}>с замечаниями</div>}
+        </div>
+      )}
+      {b.next && b.config.enabled && <div className="muted" style={{ fontSize: 11 }}>следующий: {fmtD(b.next)}</div>}
+    </div>
+  );
+}
+
 function Form({ initial, types, onDone }) {
   const { toast } = useStore();
   const [f, setF] = useState(initial);
@@ -76,6 +121,9 @@ export default function ControllersPage() {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [svc, setSvc] = useState(null); // {kind: "zigbee" | "rs485", driver}
+  const [backups, setBackups] = useState({});
+  const loadBackups = () => api("/api/controller-backups").then((l) => setBackups(Object.fromEntries((l || []).map((x) => [x.id, x])))).catch(() => {});
+  useEffect(() => { loadBackups(); const t = setInterval(loadBackups, 15000); return () => clearInterval(t); }, []);
   const load = () => api("/api/controllers").then(setData).catch((e) => toast(e.message, "error"));
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
   if (!data) return <div className="muted">Загрузка…</div>;
@@ -113,7 +161,7 @@ export default function ControllersPage() {
 
       <section className="card" style={{ padding: 0, overflow: "auto" }}>
         <table>
-          <thead><tr><th>Контроллер</th><th>Тип</th><th>Адрес</th><th>Связь</th><th>Устройств</th><th>ID</th><th /></tr></thead>
+          <thead><tr><th>Контроллер</th><th>Тип</th><th>Адрес</th><th>Связь</th><th>Устройств</th><th title="Периодическая выгрузка полной конфигурации контроллера в папку резервных копий SCADA">Бэкап конфигурации</th><th>ID</th><th /></tr></thead>
           <tbody>
             {data.controllers.map((c) => (
               <tr key={c.id} style={c.enabled ? undefined : { opacity: 0.55 }}>
@@ -124,6 +172,7 @@ export default function ControllersPage() {
                   : <span className="row" style={{ gap: 6 }}><span className={"dot" + (c.online ? "" : " bad")} />{c.online ? "на связи" : "нет связи"}</span>}
                   {c.since && <div className="muted mono" style={{ fontSize: 11 }}>с {new Date(c.since).toLocaleString("ru-RU")}</div>}</td>
                 <td>{c.devices}{c.automations?.length ? <div className="muted" style={{ fontSize: 12 }}>сценарии: {c.automations.length}</div> : null}</td>
+                <td><BackupCell c={c} b={backups[c.id]} reload={loadBackups} /></td>
                 <td className="mono muted">{c.id}</td>
                 <td className="row">
                   {c.type === "jethub_mqtt" && c.enabled && <>

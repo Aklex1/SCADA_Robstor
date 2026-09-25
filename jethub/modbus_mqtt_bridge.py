@@ -9,6 +9,7 @@ Topics (base from config, e.g. "kitchen/modbus"):
   <base>/bridge/test/set           line test (SCADA service button), payload JSON:
                                    {"slaves":[10,12], "scan_to":0, "all_ports":false, "reg":8192}
   <base>/bridge/test/result        test result JSON (per port, per slave: ok | exception | garbage | silent)
+  <base>/bridge/config             this bridge's config.json (retained; saved by the SCADA controller backup)
 Config: /opt/kitchen-bridge/config.json (see config.example.json next to this file).
 Deps: python3-serial, python3-paho-mqtt (Debian packages).
 """
@@ -149,6 +150,7 @@ def main():
     def on_connect(c, *_):
         log.info("mqtt connected")
         c.publish(f"{base}/bridge/state", "online", qos=1, retain=True)
+        c.publish(f"{base}/bridge/config", json.dumps(cfg, ensure_ascii=False), qos=1, retain=True)
         c.subscribe(f"{base}/+/+/set", qos=1)
         c.subscribe(f"{base}/bridge/test/set", qos=1)
         last.clear()
