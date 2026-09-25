@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ROBSTOR SCADA</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='155 155 940 940'><circle cx='625' cy='625' r='470' fill='%23E41E24'/><path fill='%23fff' d='M310 848 L400 505 C415 450 465 405 530 405 L785 405 C870 405 940 470 940 575 C940 650 890 722 790 722 L733 725 L863 848 L650 848 L565 757 C540 730 530 700 532 668 C535 610 570 580 620 580 L775 580 C790 580 797 572 795 564 C792 555 785 551 775 551 L625 551 C565 551 525 580 512 630 L457 848 Z'/></svg>" />
+  <script>
+    // apply saved theme before first paint
+    try { const t = localStorage.getItem("scada.theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>

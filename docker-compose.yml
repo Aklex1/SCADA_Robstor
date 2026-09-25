@@ -1,0 +1,46 @@
+# Production (Linux server):  docker compose up -d --build
+# UI: http://<server>:8090
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: scada
+      POSTGRES_USER: scada
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
+      TZ: Asia/Krasnoyarsk
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scada"]
+      interval: 10s
+      retries: 10
+
+  scada:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "8090:8090"
+    environment:
+      DATABASE_URL: postgres://scada:${DB_PASSWORD:-change-me}@db:5432/scada?sslmode=disable
+      TZ: Asia/Krasnoyarsk
+      LOG_LEVEL: info
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      SECRET_KEY_FILE: /app/data/secret.key   # encryption key of controller credentials (created on first start)
+      BACKUP_DIR: /app/data/backups           # daily pg_dump + secret.key, 14 days (BACKUP_DIR: "off" to disable)
+      # SCADA_SECRET_KEY: <64 hex chars>      # alternative to the key file
+    volumes:
+      - ./secrets.env:/app/secrets.env:ro     # used once: controllers are migrated into the DB (encrypted)
+      - ./config:/app/config:ro               # plant.yaml can be edited without rebuild
+      - ./data:/app/data                      # secret.key — back it up together with the database
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+volumes:
+  pgdata:

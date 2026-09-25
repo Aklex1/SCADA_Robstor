@@ -1,0 +1,42 @@
+# ROBSTOR SCADA — сторож «сигнала жизни» для Home Assistant.
+# SCADA каждую минуту пишет в HA сенсор sensor.scada_heartbeat (время последнего сигнала).
+# Первая автоматизация предупреждает, если сигнала нет больше 5 минут; вторая убирает уведомление, когда связь вернулась.
+# Добавить: Настройки → Автоматизации → Создать → ⋮ → Редактировать в YAML → вставить (по одной автоматизации).
+# Уведомления: persistent_notification (колокольчик в HA) + notify.notify (мобильное приложение HA).
+# Для Telegram: настроить интеграцию Telegram bot в HA и заменить notify.notify на notify.<ваш_telegram>.
+
+- alias: "SCADA: нет сигнала жизни"
+  id: robstor_scada_watchdog_down
+  mode: single
+  triggers:
+    - trigger: template
+      value_template: >
+        {% set t = as_datetime(states('sensor.scada_heartbeat')) %}
+        {{ t is not none and (now() - t) > timedelta(minutes=5) }}
+  actions:
+    - action: persistent_notification.create
+      data:
+        notification_id: robstor_scada_down
+        title: "SCADA не отвечает"
+        message: >
+          ROBSTOR SCADA молчит с {{ as_timestamp(states('sensor.scada_heartbeat')) | timestamp_custom('%d.%m %H:%M') }}.
+          Автоматика, аварии и управление из SCADA не работают. Проверьте ПК SCADA.
+    - action: notify.notify
+      data:
+        title: "⚠ SCADA не отвечает"
+        message: >
+          ROBSTOR SCADA молчит с {{ as_timestamp(states('sensor.scada_heartbeat')) | timestamp_custom('%d.%m %H:%M') }}. Проверьте ПК SCADA.
+
+- alias: "SCADA: сигнал жизни восстановлен"
+  id: robstor_scada_watchdog_up
+  mode: single
+  triggers:
+    - trigger: template
+      value_template: >
+        {% set t = as_datetime(states('sensor.scada_heartbeat')) %}
+        {{ t is not none and (now() - t) < timedelta(minutes=2) }}
+      for: "00:01:00"
+  actions:
+    - action: persistent_notification.dismiss
+      data:
+        notification_id: robstor_scada_down

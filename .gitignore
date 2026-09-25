@@ -1,0 +1,10 @@
+secrets.env
+.env
+*.local
+node_modules/
+dist/
+/discovery/raw/
+.tools/
+secret.key
+backups/
+logs/

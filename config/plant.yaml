@@ -1,0 +1,245 @@
+# Plant model: floors -> locations -> segments -> nodes.
+#
+# driver:  ha:<instance>  (instances in secrets.env: HA_<NAME>_URL / HA_<NAME>_TOKEN)
+#          heating        (JetHub 172.16.55.82, MQTT heating/#)
+#          kitchen        (kitchen ventilation web app 172.16.55.135:5000)
+# kind:    light | relay | cover | climate | fan | valve | vent | sensor | action
+# control: segment-level default; admin can lock/unlock segments in the UI.
+#          Only office lighting is unlocked for the first tests.
+# runtime: counted for every on/off-able node (light, relay, fan, valve, vent, climate)
+#          and written to runtime_daily for the energy audit.
+
+street_temperature: {driver: "ha:cafe", ref: sensor.temperatura_naruzhnogo_vozdukha}
+
+floors:
+  - id: "16"
+    name: "16 этаж"
+    locations:
+
+      - id: restoran
+        name: Ресторан
+        segments:
+          - id: light
+            name: Освещение
+            system: lighting
+            control: false
+            nodes:
+              # "Барная стойка" (switch.barnaia_stoika) removed 2026-09-25: controlled manually on site
+              - {id: dekor, name: Декор, kind: light, driver: "ha:restoran", ref: switch.dekor}
+              - {id: truby, name: Трубы, kind: light, driver: "ha:restoran", ref: switch.truby}
+              - {id: peregovornaia, name: Переговорная, kind: light, driver: "ha:restoran", ref: switch.peregovornaia}
+              - {id: tsilindry, name: Цилиндры, kind: light, driver: "ha:restoran", ref: switch.tsilindry}
+          - id: curtains
+            name: Шторы и портьеры
+            system: curtains
+            control: false
+            nodes:
+              - {id: roll_gory_top, name: "Рулонные, горы — верх", kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2009_v1, stop: script.modbus_r2009_v3, down: script.modbus_r2009_v2}}
+              - {id: roll_gory_bottom, name: "Рулонные, горы — низ", kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2010_v1, stop: script.modbus_r2010_v3, down: script.modbus_r2010_v2}}
+              - {id: roll_dn_left_top, name: "Рулонные, Дружбы народов слева — верх", kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2011_v1, stop: script.modbus_r2011_v3, down: script.modbus_r2011_v2}}
+              - {id: roll_dn_left_bottom, name: "Рулонные, Дружбы народов слева — низ", kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2012_v1, stop: script.modbus_r2012_v3, down: script.modbus_r2012_v2}}
+              - {id: roll_dn_right_top, name: "Рулонные, Дружбы народов справа — верх", kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2013_v1, stop: script.modbus_r2013_v3, down: script.modbus_r2013_v2}}
+              - {id: roll_dn_right_bottom, name: "Рулонные, Дружбы народов справа — низ", kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2014_v1, stop: script.modbus_r2014_v3, down: script.modbus_r2014_v2}}
+              - {id: port_peregovornaia, name: Портьера переговорная, kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2015_v1, stop: script.modbus_r2015_v3, down: script.modbus_r2015_v2}}
+              - {id: port_front_left, name: Портьера передняя левая, kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2017_v1, stop: script.modbus_r2017_v3, down: script.modbus_r2017_v2}}
+              - {id: port_front_right, name: Портьера передняя правая, kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2018_v1, stop: script.modbus_r2018_v3, down: script.modbus_r2018_v2}}
+              - {id: port_rest_room, name: Портьера комната отдыха, kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2019_v1, stop: script.modbus_r2019_v3, down: script.modbus_r2019_v2}}
+              - {id: all_portieres, name: Все портьеры, kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2021_v1, stop: script.modbus_r2021_v3, down: script.modbus_r2021_v2}}
+              - {id: all_rolls, name: Все рулонные, kind: action, driver: "ha:restoran", actions: {up: script.modbus_r2020_v1, stop: script.modbus_r2020_v3, down: script.modbus_r2020_v2}}
+          # Heating on JetHub 172.16.55.82 (Modbus relays + Zigbee sensors, MQTT heating/#).
+          # Regulated by the SCADA (regulator "heating"), parameters in the UI.
+          - id: heating
+            name: Отопление
+            system: heating
+            control: false
+            regulator: heating
+            zones:
+              - {id: meeting_room, name: Meeting Room, fan: 22}
+              - {id: scene, name: Scene, fan: 12, valves: [14, 15, 16, 17, 19]}
+              - {id: theater, name: Theater, fan: 18, valves: [13, 20]}
+              - {id: creative_director, name: Creative Director, fan: 10, valves: [11]}
+
+      - id: kitchen
+        name: Кухня
+        segments:
+          - id: vent
+            name: Вентиляция
+            system: ventilation
+            control: false
+            nodes:
+              # Kitchen controller accepts speed only in its own manual mode ("Ручной режим" in its dashboard).
+              - {id: manual, name: Ручной режим контроллера, kind: relay, driver: kitchen, ref: manual_mode}
+              - {id: vent, name: Вентиляция кухни, kind: vent, driver: kitchen, ref: ventilation}
+              - {id: inlet, name: Приток, kind: fan, driver: kitchen, ref: inlet, speed: true}
+              - {id: outlet, name: Вытяжка, kind: fan, driver: kitchen, ref: outlet, speed: true}
+              - {id: klapan_grille, name: Клапан гриль, kind: valve, driver: kitchen, ref: klapan_grille}
+              - {id: klapan_parik, name: Клапан парик, kind: valve, driver: kitchen, ref: klapan_parik}
+          - id: equipment
+            name: Оборудование
+            system: equipment
+            control: false
+            nodes:
+              - {id: grille_power, name: Питание гриля, kind: relay, driver: kitchen, ref: grille_power}
+              - id: morozilka
+                name: Морозильная камера (питание)
+                kind: relay
+                driver: kitchen
+                ref: morozilka_power
+                alarm: {when: "off", severity: critical, message: "Пропало питание морозильной камеры"}
+
+      - id: office
+        name: Офис
+        segments:
+          - id: light
+            name: Освещение
+            system: lighting
+            control: true
+            nodes:
+              - {id: l1, name: Линия 1, kind: light, driver: "ha:office", ref: switch.1}
+              - {id: l2, name: Линия 2, kind: light, driver: "ha:office", ref: switch.2}
+              - {id: l3, name: Линия 3, kind: light, driver: "ha:office", ref: switch.3}
+              - {id: l4, name: Линия 4, kind: light, driver: "ha:office", ref: switch.4}
+              - {id: l5, name: Линия 5, kind: light, driver: "ha:office", ref: switch.5}
+              - {id: l6, name: Линия 6, kind: light, driver: "ha:office", ref: switch.6}
+              - {id: l7, name: Линия 7, kind: light, driver: "ha:office", ref: switch.7}
+              - {id: l8, name: Линия 8, kind: light, driver: "ha:office", ref: switch.8}
+              - {id: l9, name: Линия 9, kind: light, driver: "ha:office", ref: switch.9}
+              - {id: l10, name: Линия 10, kind: light, driver: "ha:office", ref: switch.10}
+              - {id: l11, name: Линия 11, kind: light, driver: "ha:office", ref: switch.11}
+              - {id: l12, name: Линия 12, kind: light, driver: "ha:office", ref: switch.12}
+              - {id: cloud_left, name: Облако левое, kind: light, driver: "ha:office", ref: switch.levaia_kliaksa}
+              - {id: cloud_center, name: Облако центр, kind: light, driver: "ha:office", ref: switch.tsentralnaia_kliaksa}
+              - {id: cloud_right, name: Облако правое, kind: light, driver: "ha:office", ref: switch.pravaia_kliaksa}
+              - {id: spots, name: Точечные светильники, kind: light, driver: "ha:office", ref: switch.trubochki}
+              - {id: tracks, name: Треки, kind: light, driver: "ha:office", ref: switch.treki}
+              - {id: mirror, name: Зеркало, kind: light, driver: "ha:office", ref: switch.zerkalo}
+              - {id: shelving, name: Стеллаж, kind: light, driver: "ha:office", ref: switch.shelving}
+              - {id: plotter, name: Светильник над плоттером, kind: light, driver: "ha:office", ref: switch.jethome_jethub_d1_basic_jethub_relay_1}
+              - {id: sec27, name: Security 27, kind: light, driver: "ha:office", ref: switch.27}
+              - {id: sec28, name: Security 28, kind: light, driver: "ha:office", ref: switch.28}
+          # HA area "robstor-devs" (http://172.16.50.27:8123/home/areas-robstor_devs)
+          - id: light_devs
+            name: Освещение Robstor разработчики
+            system: lighting
+            control: true
+            nodes:
+              - {id: d13, name: Икром, kind: light, driver: "ha:office", ref: switch.13}
+              - {id: d14, name: Икром 1, kind: light, driver: "ha:office", ref: switch.14}
+              - {id: d15, name: Линия 15, kind: light, driver: "ha:office", ref: switch.15}
+              - {id: d16, name: Линия 16, kind: light, driver: "ha:office", ref: switch.16}
+              - {id: d17, name: Линия 17, kind: light, driver: "ha:office", ref: switch.17}
+              - {id: d18, name: Линия 18, kind: light, driver: "ha:office", ref: switch.18}
+              - {id: d19, name: Линия 19, kind: light, driver: "ha:office", ref: switch.19}
+              - {id: d20, name: Линия 20, kind: light, driver: "ha:office", ref: switch.20}
+              - {id: d21, name: Линия 21, kind: light, driver: "ha:office", ref: switch.21}
+              - {id: d22, name: Алексей, kind: light, driver: "ha:office", ref: switch.22}
+          - id: blinds
+            name: Шторы офиса
+            system: curtains
+            control: false
+            covers: {driver: "ha:office", groups: {"Lounge": [6, 10], "Архитекторы": [11, 13], "Проектировщики": [14, 19], "Проектировщики-2": [20, 28]}}
+          - id: security
+            name: Security
+            system: curtains
+            control: false
+            nodes:
+              - {id: r29, name: R29, kind: cover, driver: "ha:office", ref: cover.r29}
+              - {id: r30, name: R30, kind: cover, driver: "ha:office", ref: cover.r30}
+              - {id: r31, name: R31, kind: cover, driver: "ha:office", ref: cover.r31}
+          - id: reception
+            name: Ресепшен, кухня, гостиная
+            system: lighting
+            control: false
+            nodes:
+              - {id: rc_pipes, name: Трубы ресепшен, kind: light, driver: "ha:reception", ref: light.0xa4c1381849a91ce9}
+              - {id: rc_stairs_r, name: Лестница правая, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2}
+              - {id: rc_stairs_l, name: Лестница левая, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_8}
+              - {id: rc_tambur_r, name: Тамбур правый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_2}
+              - {id: rc_tambur_l, name: Тамбур левый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_20}
+              - {id: rc_track_in_r, name: Трек вход правый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel}
+              - {id: rc_track_in_l, name: Трек вход левый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_19}
+              - {id: rc_track_win_r, name: Трек окно правый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_14}
+              - {id: rc_track_win_l, name: Трек окно левый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_2}
+              - {id: rc_track_c_r, name: Трек центр правый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_15}
+              - {id: rc_track_c_l, name: Трек центр левый, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_4}
+              - {id: rc_zone_r, name: Зона справа, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_10}
+              - {id: rc_zone_l, name: Зона слева, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_11}
+              - {id: rc_ball_l, name: Декор шар слева, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_12}
+              - {id: rc_ball_robstor, name: Шар Robstor, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_5}
+              - {id: rc_pipes_col_r, name: Трубы колонна правая, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_13}
+              - {id: rc_pipes_col_l, name: Трубы колонна левая, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_3}
+              - {id: rc_pipes_c, name: Трубы центр, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_17}
+              - {id: rc_spots_r, name: Споты правые, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_16}
+              - {id: rc_spots_l, name: Споты левые, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_18}
+              - {id: rc_meeting_in, name: Вход переговорная, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_6}
+              - {id: rc_columns, name: Колонны ресепшен, kind: light, driver: "ha:reception", ref: switch.sonoff_zbminil2_vykliuchatel_7}
+
+  - id: "1"
+    name: "1 этаж"
+    locations:
+      - id: cafe
+        name: Кофейня Robstor
+        segments:
+          - id: light
+            name: Освещение
+            system: lighting
+            control: false
+            nodes:
+              - {id: circle, name: Круг, kind: light, driver: "ha:cafe", ref: switch.0x08b95ffffeeb6396}
+              - {id: stars, name: Звёзды, kind: light, driver: "ha:cafe", ref: switch.0x1cc089fffefb622f}
+              - {id: wc_main, name: Основной свет уборная, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe2425ae}
+              - {id: wc_bra, name: Бра уборная, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe347b73}
+              - {id: ball_near, name: Шар ближний, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe243836}
+              - {id: balls_far, name: Шары дальние, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe34cf37}
+              - {id: wall, name: Подсветка стены, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe24396d}
+              - {id: craters, name: Кратеры, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe2439a1}
+              - {id: far_tables, name: Дальние столики, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe2793f2}
+              - {id: bar, name: Барная стойка, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe279b30}
+              - {id: bar_work, name: Рабочая зона бар, kind: light, driver: "ha:cafe", ref: switch.0x44e2f8fffe347a5e}
+              - {id: meet_l, name: Левая переговорка, kind: light, driver: "ha:cafe", ref: switch.levaia_peregovorka}
+              - {id: meet_r, name: Правая переговорка, kind: light, driver: "ha:cafe", ref: switch.pravaia_peregovorka}
+              - {id: maket, name: Макет, kind: light, driver: "ha:cafe", ref: switch.maket}
+              - {id: softbox, name: Софтбоксы, kind: light, driver: "ha:cafe", ref: switch.softboksy}
+              - {id: tracks_l, name: Треки слева, kind: light, driver: "ha:cafe", ref: switch.treki_sleva}
+              - {id: tracks_r, name: Треки справа, kind: light, driver: "ha:cafe", ref: switch.treki_sprava}
+          # Two Funai ACs (ESPHome). Regulator "cafe_ac": setpoint per AC, room sensor Temp1/Temp2.
+          # While SCADA regulates an AC, the HA "авто по датчикам" automation of that AC is switched off.
+          - id: climate
+            name: Климат
+            system: hvac
+            control: false
+            regulator: cafe_ac
+            nodes:
+              - {id: ac_left, name: Кондиционер слева, kind: climate, driver: "ha:cafe", ref: climate.funai_kond_kofeinya_funai_ac_coffee, zone: Слева}
+              - {id: t1, name: Температура 1, kind: sensor, driver: "ha:cafe", ref: sensor.temp1_temperature, zone: Слева}
+              - {id: ha_auto_left, name: Автоклимат HA (слева), kind: relay, driver: "ha:cafe", ref: input_boolean.funai_ac_auto_climate, zone: Слева}
+              - {id: ac_right, name: Кондиционер справа, kind: climate, driver: "ha:cafe", ref: climate.funai_kond_kofeinya_2_funai_ac_coffee, zone: Справа}
+              - {id: t2, name: Температура 2, kind: sensor, driver: "ha:cafe", ref: sensor.temp2_temperature, zone: Справа}
+              - {id: ha_auto_right, name: Автоклимат HA (справа), kind: relay, driver: "ha:cafe", ref: input_boolean.funai_ac2_auto_climate, zone: Справа}
+          - id: vent
+            name: Вентиляция
+            system: ventilation
+            control: false
+            nodes:
+              # HA automation "Вентиляция ВКЛ/ВЫКЛ": controllers first, VFDs after 45 s
+              # Пуск/Стоп: HA-автоматизация запускает контроллеры, через 45 с — оба ПЧ; стоп выключает всё
+              - {id: vent_main, name: "Пуск / Стоп", kind: vent, driver: "ha:cafe", ref: input_boolean.ventiliatsiia}
+              # скорость потока: выбор частоты; HA-автоматизация «установка частоты» пишет её в оба ПЧ (Modbus 51, 61)
+              - {id: speed_1, name: Скорость 1, kind: preset, level: 1, driver: "ha:cafe", ref: input_select.pch_frequency, option: "15.00", unit: Гц}
+              - {id: speed_2, name: Скорость 2, kind: preset, level: 2, driver: "ha:cafe", ref: input_select.pch_frequency, option: "30.00", unit: Гц}
+              - {id: speed_3, name: Скорость 3, kind: preset, level: 3, driver: "ha:cafe", ref: input_select.pch_frequency, option: "40.00", unit: Гц}
+              - {id: speed_4, name: Скорость 4, kind: preset, level: 4, driver: "ha:cafe", ref: input_select.pch_frequency, option: "50.00", unit: Гц}
+          # Air curtain: 3 speeds switched by Modbus relays 1..4 via HA scripts.
+          - id: curtain
+            name: Тепловая завеса
+            system: hvac
+            control: false
+            regulator: curtain   # speed by street temperature (OWEN), settings in the UI
+            nodes:
+              - id: curtain
+                name: Тепловая завеса
+                kind: select
+                driver: "ha:cafe"
+                actions: {Выкл: script.fan_off, Мин: script.min_speed, Сред: script.mid_speed, Макс: script.max_speed}
+                state_refs: [switch.relay_1, switch.relay_2, switch.relay_3, switch.relay_4]
+                state_map: {"on,on,on,on": Макс, "off,on,on,off": Сред, "off,off,off,on": Мин, "off,off,off,off": Выкл}

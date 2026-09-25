@@ -1,0 +1,289 @@
+import React, { useEffect, useState } from "react";
+import { api, daysLabel, DAYS, PRESETS } from "../api.js";
+import { can, canSys, displayName, SYSTEMS_RU, useStore } from "../store.jsx";
+import ModeSwitch from "./ModeSwitch.jsx";
+import { isOnState, stateRU } from "./Glyph.jsx";
+
+const KIND_RU = { light: "Освещение", relay: "Реле", fan: "Вентилятор", valve: "Клапан", vent: "Вентиляция",
+  cover: "Штора", action: "Привод (команды)", climate: "Кондиционер", sensor: "Датчик" };
+
+function fmt(ts) {
+  if (!ts || ts.startsWith("0001")) return "—";
+  return new Date(ts).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function SpeedSlider({ st, disabled, onSet }) {
+  const cur = Number(st?.attrs?.speed ?? 0);
+  const [v, setV] = useState(cur);
+  useEffect(() => setV(cur), [cur]);
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span className="muted">Мощность</span>
+        <b>{v}%{st?.attrs?.freq != null ? <span className="muted" style={{ fontWeight: 400 }}> · {st.attrs.freq} Гц</span> : null}</b>
+      </div>
+      <input type="range" min="0" max="100" step="5" value={v} disabled={disabled} style={{ width: "100%" }}
+        onChange={(e) => setV(Number(e.target.value))}
+        onPointerUp={() => v !== cur && onSet(v)} onKeyUp={() => v !== cur && onSet(v)} />
+      <div className="row">{[25, 50, 75, 100].map((p) => <button key={p} disabled={disabled} onClick={() => { setV(p); onSet(p); }}>{p}%</button>)}</div>
+      <div className="hint" style={{ marginTop: 0 }}>Контроллер кухни принимает мощность только в его «Ручном режиме» (узел «Ручной режим контроллера»).</div>
+    </div>
+  );
+}
+
+function Controls({ node, st, disabled }) {
+  const { act } = useStore();
+  const c = (a, v) => act.command(node.full_id, a, v);
+  const on = isOnState(node.kind, st?.value);
+  switch (node.kind) {
+    case "sensor": return null;
+    case "cover":
+      return <div className="row"><button disabled={disabled} onClick={() => c("open")}>▲ Открыть</button>
+        <button disabled={disabled} onClick={() => c("stop")}>■ Стоп</button>
+        <button disabled={disabled} onClick={() => c("close")}>▼ Закрыть</button></div>;
+    case "action":
+      return <div className="row">{["up", "stop", "down"].filter((a) => node.actions?.[a]).map((a) =>
+        <button key={a} disabled={disabled} onClick={() => c(a)}>{{ up: "▲ Вверх", stop: "■ Стоп", down: "▼ Вниз" }[a]}</button>)}</div>;
+    case "climate": {
+      const t = st?.attrs?.temperature;
+      return <div style={{ display: "grid", gap: 10 }}>
+        <div className="row">
+          <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")}>ВКЛ</button>
+          <button className={!on ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>ВЫКЛ</button>
+          {(st?.attrs?.hvac_modes || []).filter((m) => m !== "off").map((m) =>
+            <button key={m} className={st?.value === m ? "primary" : ""} disabled={disabled} onClick={() => c("set_hvac_mode", m)}>{stateRU("climate", { value: m, available: true })}</button>)}
+        </div>
+        <div className="row">
+          <span className="muted">Уставка</span>
+          <button disabled={disabled || t == null} onClick={() => c("set_temperature", Number(t) - 0.5)}>−</button>
+          <b style={{ minWidth: 60, textAlign: "center" }}>{t != null ? `${t}°` : "—"}</b>
+          <button disabled={disabled || t == null} onClick={() => c("set_temperature", Number(t) + 0.5)}>+</button>
+        </div>
+      </div>;
+    }
+    case "preset":
+      return <div className="row">
+        <button className={on ? "primary" : ""} disabled={disabled || on} onClick={() => c("on")}>
+          {on ? "Выбрана" : "Выбрать"} · {parseFloat(node.option) || node.option}{node.unit ? ` ${node.unit}` : ""}
+        </button>
+        <span className="muted" style={{ fontSize: 12 }}>частота уходит на оба ПЧ</span>
+      </div>;
+    case "vent":
+      return <div className="row">
+        <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")}>▶ Пуск</button>
+        <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>■ Стоп</button>
+        {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
+      </div>;
+    case "select": {
+      const opts = node.actions ? Object.keys(node.actions) : (st?.attrs?.options || []);
+      return <div className="row">{opts.map((o) => (
+        <button key={o} className={st?.value === o ? "primary" : ""} disabled={disabled} onClick={() => c("select", o)}>
+          {node.unit && !isNaN(parseFloat(o)) ? `${parseFloat(o)} ${node.unit}` : o}
+        </button>))}</div>;
+    }
+    default:
+      return <div style={{ display: "grid", gap: 12 }}>
+        <div className="row">
+          <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")}>ВКЛ</button>
+          <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>ВЫКЛ</button>
+        </div>
+        {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
+      </div>;
+  }
+}
+
+function Schedules({ node, disabled }) {
+  const { schedulesVersion, toast } = useStore();
+  const [list, setList] = useState([]);
+  const [form, setForm] = useState({ days: 31, on_time: "08:00", off_time: "20:00", enabled: true });
+  const load = () => api(`/api/schedules?node=${encodeURIComponent(node.full_id)}`).then((l) => setList(l || [])).catch(() => {});
+  useEffect(() => { load(); }, [node.full_id, schedulesVersion]);
+
+  const save = async (x) => {
+    try { await api(x.id ? `/api/schedules/${x.id}` : "/api/schedules", { method: x.id ? "PUT" : "POST", body: { ...x, node_id: node.full_id } }); load(); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  const del = async (id) => {
+    if (!confirm("Удалить расписание?")) return;
+    try { await api(`/api/schedules/${id}`, { method: "DELETE" }); load(); } catch (e) { toast(e.message, "error"); }
+  };
+  const onWord = node.kind === "cover" ? ["открыть", "закрыть"] : node.kind === "action" ? ["вверх", "вниз"] : ["вкл", "выкл"];
+
+  return (
+    <div className="section">
+      <h3>Расписание (работает в режиме «Авто»)</h3>
+      {list.length === 0 && <div className="hint" style={{ marginTop: 0, marginBottom: 8 }}>Расписаний нет</div>}
+      {list.map((x) => (
+        <div key={x.id} className={"sched" + (x.enabled ? "" : " off")}>
+          <b style={{ minWidth: 92 }}>{daysLabel(x.days)}</b>
+          <span className="mono">{onWord[0]} {x.on_time} → {onWord[1]} {x.off_time}</span>
+          <span className="grow" style={{ flex: 1 }} />
+          <button className="ghost" disabled={disabled} onClick={() => save({ ...x, enabled: !x.enabled })}>{x.enabled ? "Откл." : "Вкл."}</button>
+          <button className="ghost" disabled={disabled} onClick={() => del(x.id)}>✕</button>
+        </div>
+      ))}
+      {!disabled && (
+        <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+          <div className="daypick">
+            {Object.entries(PRESETS).map(([k, v]) => (
+              <button key={k} className={form.days === v ? "sel" : ""} onClick={() => setForm({ ...form, days: v })}>{k}</button>
+            ))}
+          </div>
+          <div className="daypick">
+            {DAYS.map((d, i) => (
+              <button key={d} className={form.days & (1 << i) ? "sel" : ""} onClick={() => setForm({ ...form, days: form.days ^ (1 << i) })}>{d}</button>
+            ))}
+          </div>
+          <div className="row">
+            <span className="muted">{onWord[0]}</span><input type="time" value={form.on_time} onChange={(e) => setForm({ ...form, on_time: e.target.value })} />
+            <span className="muted">{onWord[1]}</span><input type="time" value={form.off_time} onChange={(e) => setForm({ ...form, off_time: e.target.value })} />
+            <button className="primary" disabled={!form.days} onClick={() => save(form)}>Добавить</button>
+          </div>
+          <div className="hint" style={{ marginTop: 0 }}>Если время выключения меньше включения — интервал переходит через полночь.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// personal name of the device — visible only to this user
+function MyAlias({ node }) {
+  const { user, act } = useStore();
+  const cur = user.prefs?.aliases?.[node.full_id] || "";
+  const [v, setV] = useState(cur);
+  useEffect(() => setV(cur), [node.full_id, cur]);
+  const save = (name) => act.savePrefs({ ...user.prefs, aliases: { ...(user.prefs?.aliases || {}), [node.full_id]: name } });
+  return (
+    <div className="section">
+      <h3>Моё название</h3>
+      <div className="row">
+        <input value={v} placeholder={node.name} maxLength={40} onChange={(e) => setV(e.target.value)} style={{ flex: 1 }} />
+        <button disabled={v.trim() === cur} onClick={() => save(v.trim())}>Сохранить</button>
+        {cur && <button className="ghost" onClick={() => { setV(""); save(""); }}>Сбросить</button>}
+      </div>
+      <div className="hint">Видно только вам. В журнале и у других пользователей — «{node.name}».</div>
+    </div>
+  );
+}
+
+function AdminDevice({ node, onClose }) {
+  const { act, plant, nodes } = useStore();
+  const [name, setName] = useState(node.name);
+  const [zone, setZone] = useState(node.zone || "");
+  useEffect(() => { setName(node.name); setZone(node.zone || ""); }, [node.full_id]);
+  const zones = [...new Set(Object.values(nodes).filter((n) => n.segment === node.segment && n.zone).map((n) => n.zone))];
+  const dirty = name.trim() !== node.name || zone.trim() !== (node.zone || "");
+  return (
+    <div className="section">
+      <h3>Устройство (администратор)</h3>
+      <div style={{ display: "grid", gap: 8 }}>
+        <div className="row">
+          <span className="muted" style={{ width: 80 }}>Название</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1 }} />
+        </div>
+        <div className="row">
+          <span className="muted" style={{ width: 80 }}>Зона</span>
+          <input list={"zones-" + node.segment} value={zone} placeholder="без зоны" onChange={(e) => setZone(e.target.value)} style={{ flex: 1 }} />
+          <datalist id={"zones-" + node.segment}>{zones.map((z) => <option key={z} value={z} />)}</datalist>
+        </div>
+        <div className="row">
+          <button className="primary" disabled={!dirty || !name.trim()} onClick={() => act.updateDevice(node.full_id, { name: name.trim(), zone: zone.trim() })}>Сохранить</button>
+          <button onClick={() => act.updateDevice(node.full_id, { name: node.name, zone: node.zone || "", hidden: !node.hidden })}>
+            {node.hidden ? "Показать" : "Скрыть"}
+          </button>
+          <button className="danger" onClick={async () => {
+            if (confirm(`Удалить «${node.name}» из SCADA?\nИстория сохранится, устройство можно восстановить в «Настройки → Устройства».`)
+              && await act.deleteDevice(node.full_id)) onClose();
+          }}>Удалить</button>
+        </div>
+        <div className="hint" style={{ marginTop: 0 }}>
+          «Скрыть» — устройство пропадает со схемы и из бота, не опрашивается на аварии и не считается в наработке; видно в режиме «Изменить расположение».
+          Источник в контроллере не меняется.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function NodeDrawer({ id, onClose }) {
+  const { nodes, states, modes, control, user, act, journal, plant } = useStore();
+  const [events, setEvents] = useState([]);
+  const node = nodes[id];
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  useEffect(() => {
+    api(`/api/journal?node=${encodeURIComponent(id)}&limit=15`).then((l) => setEvents(l || [])).catch(() => {});
+  }, [id, journal.length]);
+  if (!node) return null;
+
+  const st = states[id];
+  const auto = !!modes[id];
+  const unlocked = !!control[node.segment];
+  const sysOK = canSys(user, node.system);  // per-system rights inside the location
+  const isOp = can(user, "operator") && sysOK; // modes, schedules
+  const canCmd = can(user, "user") && sysOK;   // switching
+  const segName = plant.floors.flatMap((f) => f.locations).flatMap((l) => l.segments).find((s) => s.full_id === node.segment)?.name;
+  const cmdDisabled = !canCmd || !unlocked || auto || !st?.available;
+  let why = "";
+  if (!sysOK) why = `Нет прав на управление системой «${SYSTEMS_RU[node.system] || node.system}».`;
+  else if (!canCmd) why = "Недостаточно прав (роль «наблюдатель»).";
+  else if (!unlocked) why = "Управление этим сегментом заблокировано администратором.";
+  else if (auto) why = "Узел в режиме «Авто» — для ручного управления переключите в «Ручной».";
+  else if (!st?.available) why = "Нет связи с устройством.";
+
+  return (
+    <>
+      <div className="drawer-bg" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-label={node.name}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div>
+            <div className="muted" style={{ fontSize: 12 }}>{KIND_RU[node.kind] || node.kind} · {segName}{node.zone ? ` · ${node.zone}` : ""}</div>
+            <h2>{displayName(user, node)}</h2>
+            {displayName(user, node) !== node.name && <div className="muted" style={{ fontSize: 12 }}>в системе: {node.name}</div>}
+          </div>
+          <button className="ghost" onClick={onClose} aria-label="Закрыть">✕</button>
+        </div>
+
+        <div className="kv">
+          <span>Состояние</span><span className="big-state">{stateRU(node.kind, st, node)}</span>
+          {st?.attrs?.current_temperature != null && <><span>Температура</span><span>{st.attrs.current_temperature}°</span></>}
+          {st?.attrs?.freq != null && <><span>Частота</span><span>{st.attrs.freq} Гц</span></>}
+          {st?.attrs?.mode && <><span>Режим контроллера</span><span>{st.attrs.mode}</span></>}
+          <span>Изменено</span><span>{fmt(st?.changed)}</span>
+          <span>Источник</span><span className="mono">{node.driver} · {node.ref || Object.values(node.actions || {})[0]}</span>
+          <span>Управление</span><span>{unlocked ? <span className="badge unlock">разрешено</span> : <span className="badge lock">заблокировано</span>}</span>
+        </div>
+
+        {node.kind !== "sensor" && (
+          <div className="section">
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>Режим узла</h3>
+              <ModeSwitch value={auto} disabled={!isOp} onChange={(v) => act.nodeMode(id, v)} />
+            </div>
+            <Controls node={node} st={st} disabled={cmdDisabled} />
+            {why && <div className="hint">{why}</div>}
+          </div>
+        )}
+
+        <MyAlias node={node} />
+
+        {node.kind !== "sensor" && isOp && <Schedules node={node} disabled={!isOp} />}
+
+        {can(user, "admin") && <AdminDevice node={node} onClose={onClose} />}
+
+        <div className="section">
+          <h3>События узла</h3>
+          {events.length === 0 && <div className="hint" style={{ marginTop: 0 }}>Нет записей</div>}
+          {events.map((e) => (
+            <div key={e.id} style={{ fontSize: 12, padding: "4px 0", borderBottom: "1px solid var(--border)" }}>
+              <span className="muted mono">{fmt(e.ts)}</span> {e.username && <b>{e.username}</b>} {e.message}
+            </div>
+          ))}
+        </div>
+      </aside>
+    </>
+  );
+}
