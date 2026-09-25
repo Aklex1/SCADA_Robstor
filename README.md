@@ -34,9 +34,10 @@
 | JetHub отопления | 172.16.55.82 | 1883 (MQTT) |
 | JetHub кухни | 172.16.55.135 | 1883 (MQTT), 5000 (HTTP) |
 
-1. **Клонировать**
+1. **Клонировать.** SSH Gitea — порт **5031**, не 22. Серверу нужен свой ключ: `ssh-keygen -t ed25519`, открытую часть
+   добавить в TS.scada → Настройки → Ключи развёртывания (для `git pull` достаточно доступа на чтение).
    ```bash
-   git clone git@git.robstor.com:tsst/TS.scada.git /opt/scada && cd /opt/scada
+   git clone ssh://git@git.robstor.com:5031/tsst/TS.scada.git /opt/scada && cd /opt/scada
    ```
 2. **Создать `.env`** для compose (рядом с `docker-compose.yml`):
    ```bash
