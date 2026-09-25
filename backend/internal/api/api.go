@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -363,7 +364,21 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 	if !dbOK {
 		code = 503
 	}
-	writeJSON(w, code, map[string]any{"db": dbOK, "drivers": on, "since": since, "time": time.Now()})
+	writeJSON(w, code, map[string]any{"db": dbOK, "drivers": on, "since": since, "time": time.Now(), "web": a.webBundle()})
+}
+
+var bundleRe = regexp.MustCompile(`assets/index-[A-Za-z0-9_-]+\.js`)
+
+// webBundle: file name of the current UI bundle (open pages reload themselves when it changes).
+func (a *API) webBundle() string {
+	if a.WebDir == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(a.WebDir, "index.html"))
+	if err != nil {
+		return ""
+	}
+	return bundleRe.FindString(string(b))
 }
 
 // ---------------------------------------------------------------- plant / state

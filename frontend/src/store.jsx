@@ -108,6 +108,18 @@ export function StoreProvider({ children }) {
     dispatch({ type: "logout" });
   }, []);
 
+  // a new UI version was deployed: reload open pages (wall tablets stay up to date by themselves)
+  useEffect(() => {
+    const mine = [...document.scripts].map((x) => x.src).find((src) => /assets\/index-[\w-]+\.js/.test(src)) || "";
+    if (!mine) return; // dev server
+    const t = setInterval(() => {
+      fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => {
+        if (h.web && !mine.endsWith(h.web)) location.reload();
+      }).catch(() => {});
+    }, 60000);
+    return () => clearInterval(t);
+  }, []);
+
   useEffect(() => {
     if (getToken()) start().catch(() => logout());
     const onLogout = () => logout();
