@@ -9,7 +9,6 @@ import DevicesPage from "./pages/Devices.jsx";
 import ControllersPage from "./pages/Controllers.jsx";
 import StructurePage from "./pages/Structure.jsx";
 import { AutomationsPage } from "./components/Automations.jsx";
-import KitchenSettings from "./components/KitchenSettings.jsx";
 import Logo from "./components/Logo.jsx";
 import Tour from "./components/Tour.jsx";
 import AlarmPopup from "./components/AlarmPopup.jsx";
@@ -147,8 +146,7 @@ export default function App() {
       )}
 
       <main>
-        {loc && <LocationView key={loc.id} location={loc}
-          extra={loc.id === "kitchen" ? <KitchenSettings /> : null} />}
+        {loc && <LocationView key={loc.id} location={loc} />}
         {page === "mine" && <MyDevicesPage onEdit={() => setMyUI(true)} />}
         {!isUser && !isTablet && page === "alarms" && <AlarmsPage />}
         {page === "journal" && !isTablet && <JournalPage />}

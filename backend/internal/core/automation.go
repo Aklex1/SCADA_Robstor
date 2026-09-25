@@ -191,13 +191,14 @@ type Engine struct {
 	lastTick   time.Time
 	lightWant  map[int64]bool
 	lastMotion map[int64]time.Time
+	boosts     map[int64]*boostState // "режим гриля"
 	Lat, Lon   float64
 }
 
 func NewEngine(h *Hub, log *slog.Logger, loc *time.Location) *Engine {
 	return &Engine{hub: h, log: log.With("module", "automation"), loc: loc,
 		status: map[int64]AutoStatus{}, switched: map[string]time.Time{}, kick: make(chan struct{}, 1),
-		started: time.Now(), lightWant: map[int64]bool{}, lastMotion: map[int64]time.Time{},
+		started: time.Now(), lightWant: map[int64]bool{}, lastMotion: map[int64]time.Time{}, boosts: map[int64]*boostState{},
 		Lat: 53.7156, Lon: 91.4292} // Abakan; override via SITE_LAT / SITE_LON
 }
 
@@ -365,7 +366,7 @@ func (e *Engine) validate(a *Automation) error {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		for _, other := range e.list {
-			if other.ID == a.ID || !other.Enabled {
+			if other.ID == a.ID || !other.Enabled || a.Type == "boost" || other.Type == "boost" { // a boost overrides temporarily
 				continue
 			}
 			for _, ids := range a.Outputs {
@@ -506,6 +507,7 @@ func (e *Engine) tick(ctx context.Context) {
 	e.mu.Unlock()
 	now := time.Now().In(e.loc)
 	status := map[int64]AutoStatus{}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Type == "boost" && list[j].Type != "boost" }) // overrides first
 	for _, a := range list {
 		var st AutoStatus
 		switch {
@@ -514,6 +516,8 @@ func (e *Engine) tick(ctx context.Context) {
 			st.Action = "сценарий выключен"
 		case a.Type == "lighting": // handles its window itself (edge-triggered)
 			st = e.runLighting(ctx, a, now)
+		case a.Type == "boost": // signal-driven, no work window
+			st = e.runBoost(ctx, a, now)
 		case a.Window != nil && a.Window.Days != 0 && !inWindow(store.Schedule{Enabled: true, Days: a.Window.Days, OnTime: a.Window.From, OffTime: a.Window.To}, now):
 			st = e.observe(a)
 			st.Action = "вне окна работы — выключено"
@@ -528,6 +532,8 @@ func (e *Engine) tick(ctx context.Context) {
 				st = e.runSteps(ctx, a)
 			case "threshold":
 				st = e.runThreshold(ctx, a)
+			case "vent_schedule":
+				st = e.runVentSchedule(ctx, a)
 			}
 		}
 		st.Warning = strings.TrimPrefix(strings.Join(append([]string{st.Warning}, e.notes(a)...), "; "), "; ")
@@ -781,6 +787,9 @@ func (e *Engine) allOff(ctx context.Context, a *Automation) {
 		for _, id := range ids {
 			n := p.Nodes[id]
 			if n == nil {
+				continue
+			}
+			if e.overridden(id) { // driven by an active "режим гриля"
 				continue
 			}
 			switch n.Kind {

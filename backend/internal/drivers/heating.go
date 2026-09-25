@@ -18,6 +18,8 @@ import (
 //   - heating bridge (Modbus relays + Zigbee sensors):  refs "<loc>/temperature", "<loc>/fan", "<loc>/valve_<id>"
 //   - any other Modbus relay on the bus via the bridge:  refs "_raw/<address>"  (added with AddRaw)
 //   - Zigbee2MQTT devices of this JetHub:               refs "z2m:<friendly_name>/<property>" (state, temperature…)
+//   - VFDs behind the Modbus RS-485 bridge:              refs "vfd:<base>/<slave>" (e.g. vfd:kitchen/modbus/10);
+//     fault reset of several VFDs: action node with ref "vfd:<base>/<slave>,<slave>"
 type Heating struct {
 	name            string // "heating" (JetHub 55.82) or e.g. "kitchen_zb" (kitchen JetHub Zigbee)
 	bridge          bool   // SCADA heating/Modbus bridge runs on this JetHub (online via heating/bridge/status)
@@ -32,6 +34,23 @@ type Heating struct {
 	sink    Sink
 	online  func(bool)
 	devices []z2mDevice
+	vfds    map[string]*vfdState // "<base>/<slave>" -> last registers
+	bridges map[string]bool      // "<base>" -> modbus bridge online
+}
+
+// VEDA VF-51 over Modbus RTU (old kitchen panel): 0x2000 frequency x100 (Hz), 0x2001 command.
+const (
+	vfdRegFreq = 0x2000
+	vfdRegCmd  = 0x2001
+	vfdStart   = 1
+	vfdStop    = 5
+	vfdReset   = 7
+	vfdMaxHz   = 50.0 // 100 % = 50 Hz
+)
+
+type vfdState struct {
+	freq, cmd int // -1 = not read yet
+	online    bool
 }
 
 type z2mDevice struct {
@@ -58,7 +77,7 @@ func NewHeating(url, user, pass string, log *slog.Logger) *Heating {
 // NewJetHubMQTT: same driver for any JetHub broker (Zigbee2MQTT + optional heating bridge).
 func NewJetHubMQTT(name, url, user, pass string, bridge bool, log *slog.Logger) *Heating {
 	return &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
-		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}}
+		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}}
 }
 
 func (h *Heating) Name() string        { return h.name }
@@ -82,6 +101,7 @@ func (h *Heating) Run(ctx context.Context, sink Sink, online func(bool)) {
 		}
 		c.Subscribe("heating/#", 1, func(_ mqtt.Client, m mqtt.Message) { h.onMessage(m.Topic(), string(m.Payload()), true) })
 		c.Subscribe("zigbee2mqtt/#", 0, func(_ mqtt.Client, m mqtt.Message) { h.onMessage(m.Topic(), string(m.Payload()), true) })
+		c.Subscribe("+/modbus/#", 0, func(_ mqtt.Client, m mqtt.Message) { h.onMessage(m.Topic(), string(m.Payload()), true) })
 	})
 	opts.SetConnectionLostHandler(func(_ mqtt.Client, err error) {
 		h.log.Warn("connection lost", "err", err)
@@ -122,6 +142,10 @@ func (h *Heating) onMessage(topic, payload string, store bool) {
 	}
 	if strings.HasPrefix(topic, "zigbee2mqtt/") {
 		h.onZ2M(strings.TrimPrefix(topic, "zigbee2mqtt/"), payload, sink)
+		return
+	}
+	if i := strings.Index(topic, "/modbus/"); i > 0 && !strings.HasPrefix(topic, "heating/") {
+		h.onModbus(topic[:i+len("/modbus")], topic[i+len("/modbus/"):], payload, sink)
 		return
 	}
 	p := strings.Split(strings.TrimPrefix(topic, "heating/"), "/")
@@ -196,6 +220,116 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 	}
 }
 
+// onModbus: <base>/bridge/state, <base>/<slave>/online, <base>/<slave>/<reg> from modbus_mqtt_bridge.py.
+func (h *Heating) onModbus(base, rest, payload string, sink Sink) {
+	p := strings.Split(rest, "/")
+	h.mu.Lock()
+	var changed []string
+	switch {
+	case len(p) == 2 && p[0] == "bridge" && p[1] == "state":
+		h.bridges[base] = payload == "online"
+		for k := range h.vfds {
+			if strings.HasPrefix(k, base+"/") {
+				changed = append(changed, k)
+			}
+		}
+	case len(p) == 2 && p[1] == "online":
+		v := h.vfd(base + "/" + p[0])
+		v.online = payload == "true"
+		changed = append(changed, base+"/"+p[0])
+	case len(p) == 2:
+		reg, err1 := strconv.Atoi(p[1])
+		val, err2 := strconv.Atoi(strings.TrimSpace(payload))
+		if err1 != nil || err2 != nil {
+			break
+		}
+		v := h.vfd(base + "/" + p[0])
+		switch reg {
+		case vfdRegFreq:
+			v.freq = val
+		case vfdRegCmd:
+			v.cmd = val
+		}
+		changed = append(changed, base+"/"+p[0])
+	}
+	ups := make([]Update, 0, len(changed))
+	for _, k := range changed {
+		ups = append(ups, h.vfdUpdate(k, h.bridges[base]))
+	}
+	h.mu.Unlock()
+	for _, u := range ups {
+		sink(u)
+	}
+}
+
+func (h *Heating) vfd(key string) *vfdState {
+	v := h.vfds[key]
+	if v == nil {
+		v = &vfdState{freq: -1, cmd: -1}
+		h.vfds[key] = v
+	}
+	return v
+}
+
+// vfdUpdate: state of a VFD as a fan with speed (caller holds mu).
+func (h *Heating) vfdUpdate(key string, bridgeOn bool) Update {
+	v := h.vfds[key]
+	ref := "vfd:" + key
+	if v == nil || !v.online || !bridgeOn || v.cmd < 0 {
+		return Update{Ref: ref, Value: "unavailable"}
+	}
+	val := "off"
+	if v.cmd >= 1 && v.cmd <= 4 { // 1..4 = run commands (fwd/rev/jog); 5 = stop, 7 = reset
+		val = "on"
+	}
+	attrs := map[string]any{"command": v.cmd}
+	if v.freq >= 0 {
+		hz := float64(v.freq) / 100
+		attrs["freq"] = hz
+		attrs["speed"] = int(hz/vfdMaxHz*100 + 0.5)
+	}
+	return Update{Ref: ref, Value: val, Available: true, Attrs: attrs}
+}
+
+// vfdCommand: on / off / set_speed (%) / reset for "vfd:<base>/<slave>[,<slave>…]".
+func (h *Heating) vfdCommand(ref string, c Command) error {
+	key := strings.TrimPrefix(ref, "vfd:")
+	i := strings.LastIndex(key, "/")
+	base, slaves := key[:i], strings.Split(key[i+1:], ",")
+	set := func(slave string, reg, val int) error {
+		return h.publish(fmt.Sprintf("%s/%s/%d/set", base, slave, reg), strconv.Itoa(val))
+	}
+	for _, sl := range slaves {
+		var err error
+		switch c.Action {
+		case "on":
+			h.mu.Lock()
+			v := h.vfd(base + "/" + sl)
+			freq := v.freq
+			h.mu.Unlock()
+			if err = set(sl, vfdRegCmd, vfdStart); err == nil && freq <= 0 { // never start at 0 Hz
+				err = set(sl, vfdRegFreq, int(vfdMaxHz*100))
+			}
+		case "off":
+			err = set(sl, vfdRegCmd, vfdStop)
+		case "reset":
+			err = set(sl, vfdRegCmd, vfdReset)
+		case "set_speed":
+			pct, ok := toFloat(c.Value)
+			if !ok || pct < 0 || pct > 100 {
+				return fmt.Errorf("скорость 0…100 %%")
+			}
+			err = set(sl, vfdRegFreq, int(pct*vfdMaxHz+0.5)) // % * 0.5 Hz * 100
+		default:
+			return fmt.Errorf("ПЧ: неизвестная команда %q", c.Action)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Browse: mapped heating relays, raw relays and Zigbee devices of this JetHub.
 func (h *Heating) Browse(ctx context.Context) ([]Entity, error) {
 	h.mu.Lock()
@@ -215,6 +349,10 @@ func (h *Heating) Browse(ctx context.Context) ([]Entity, error) {
 		if len(p) == 2 && p[1] == "temperature" {
 			out = append(out, Entity{Ref: p[0] + "/temperature", Name: p[0] + " — температура", State: payload, Kind: "sensor", Group: "Zigbee-датчики (отопление)"})
 		}
+	}
+	for k := range h.vfds {
+		sl := k[strings.LastIndex(k, "/")+1:]
+		out = append(out, Entity{Ref: "vfd:" + k, Name: "ПЧ Modbus адрес " + sl + " (" + k + ")", Kind: "fan", Group: "ПЧ (Modbus RS-485 через мост)"})
 	}
 	for _, d := range h.devices {
 		if d.Type == "Coordinator" || d.Def == nil {
@@ -285,6 +423,9 @@ func (h *Heating) publish(topic, payload string) error {
 }
 
 func (h *Heating) Command(ctx context.Context, t Target, c Command) error {
+	if strings.HasPrefix(t.Ref, "vfd:") {
+		return h.vfdCommand(t.Ref, c)
+	}
 	var on bool
 	switch c.Action {
 	case "on":

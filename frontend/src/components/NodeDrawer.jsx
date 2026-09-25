@@ -26,7 +26,6 @@ function SpeedSlider({ st, disabled, onSet }) {
         onChange={(e) => setV(Number(e.target.value))}
         onPointerUp={() => v !== cur && onSet(v)} onKeyUp={() => v !== cur && onSet(v)} />
       <div className="row">{[25, 50, 75, 100].map((p) => <button key={p} disabled={disabled} onClick={() => { setV(p); onSet(p); }}>{p}%</button>)}</div>
-      <div className="hint" style={{ marginTop: 0 }}>Контроллер кухни принимает мощность только в его «Ручном режиме» (узел «Ручной режим контроллера»).</div>
     </div>
   );
 }
@@ -42,8 +41,10 @@ function Controls({ node, st, disabled }) {
         <button disabled={disabled} onClick={() => c("stop")}>■ Стоп</button>
         <button disabled={disabled} onClick={() => c("close")}>▼ Закрыть</button></div>;
     case "action":
-      return <div className="row">{["up", "stop", "down"].filter((a) => node.actions?.[a]).map((a) =>
-        <button key={a} disabled={disabled} onClick={() => c(a)}>{{ up: "▲ Вверх", stop: "■ Стоп", down: "▼ Вниз" }[a]}</button>)}</div>;
+      return <div className="row">{["up", "stop", "down", "reset"].filter((a) => node.actions?.[a]).map((a) =>
+        <button key={a} className={a === "reset" ? "danger" : ""} disabled={disabled}
+          onClick={() => (a !== "reset" || confirm("Сбросить аварию частотных преобразователей?")) && c(a)}>
+          {{ up: "▲ Вверх", stop: "■ Стоп", down: "▼ Вниз", reset: "⟲ Сброс аварии" }[a]}</button>)}</div>;
     case "climate": {
       const t = st?.attrs?.temperature;
       return <div style={{ display: "grid", gap: 10 }}>
