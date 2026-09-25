@@ -1,0 +1,15 @@
+{
+  "_comment": "Kitchen RS-485 port 0 -> VEDA VF-51 VFDs. 0x2000 = frequency x100 (Hz), 0x2001 = command (1 start, 5 stop, 7 fault reset).",
+  "port": "/dev/serial/by-id/usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_0171DC60-if00-port0",
+  "baud": 9600,
+  "parity": "N",
+  "timeout": 0.5,
+  "poll_s": 2,
+  "mqtt": { "host": "127.0.0.1", "port": 1883, "base": "kitchen/modbus" },
+  "points": [
+    { "slave": 10, "reg": 8192, "write": true, "name": "ПЧ приток: частота x100" },
+    { "slave": 10, "reg": 8193, "write": true, "name": "ПЧ приток: команда" },
+    { "slave": 12, "reg": 8192, "write": true, "name": "ПЧ вытяжка: частота x100" },
+    { "slave": 12, "reg": 8193, "write": true, "name": "ПЧ вытяжка: команда" }
+  ]
+}
