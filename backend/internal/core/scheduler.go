@@ -41,8 +41,15 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 	for _, x := range all {
 		by[x.NodeID] = append(by[x.NodeID], x)
 	}
+	// Editing, disabling or deleting a schedule must not switch anything by itself: take the new
+	// state as the baseline, so devices are switched only at window boundaries in time.
+	// (Before: disabling an active schedule looked like "window ended" and turned the device off.)
+	now := time.Now().In(s.loc)
 	s.mu.Lock()
 	s.byNode = by
+	for id, list := range by {
+		s.desired[id] = Active(list, now)
+	}
 	s.mu.Unlock()
 	return nil
 }
