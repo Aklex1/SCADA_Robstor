@@ -79,15 +79,16 @@ floors:
             system: equipment
             control: false
             nodes:
-              # power monitors: ZBMINIR2 relays fed from the monitored line, output unused;
-              # "@power" = the relay is on the Zigbee network (powered). Read only.
-              - {id: grille_power, name: Питание гриля, kind: power, driver: kitchen_zb, ref: "z2m:grille_power/@power"}
+              # power monitors: breaker line -> coil of an EKF RP 25/3 intermediate relay -> its dry contact -> S1/S2 of a
+              # permanently powered ZBMINIR2 (L Out unused). The ZBMINIR2 relay state = contact state
+              # (external_trigger_mode must be "following(on)"). Read only.
+              - {id: grille_power, name: Питание гриля, kind: power, driver: kitchen_zb, ref: "z2m:grille_power/state"}
               - id: morozilka
                 name: Морозильная камера (питание)
                 kind: power
                 driver: kitchen_zb
-                ref: "z2m:morozilka_power/@power"
-                # breaker tripped -> relay drops off the Zigbee network (~1 min) -> "off" -> critical alarm
+                ref: "z2m:morozilka_power/state"
+                # breaker tripped -> intermediate relay drops -> S1/S2 open -> ZBMINIR2 relay off -> critical alarm
                 alarm: {when: "off", severity: critical, message: "Пропало питание морозильной камеры (автомат отключён)", delay_sec: 30}
 
       - id: office

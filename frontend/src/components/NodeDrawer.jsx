@@ -44,8 +44,8 @@ function Controls({ node, st, disabled }) {
   const on = isOnState(node.kind, st?.value);
   switch (node.kind) {
     case "sensor": return null;
-    case "power": return <div className="muted">Контроль питания: реле подключено параллельно автомату и само ничего не включает.
-      «Питание есть» — реле на связи в Zigbee-сети, «нет питания» — пропало (обновляется примерно за минуту).</div>;
+    case "power": return <div className="muted">Контроль питания: фаза с автомата → катушка промежуточного реле → его контакт на входе S1/S2
+      Zigbee-реле. Реле само ничего не включает: «питание есть» — контакт замкнут (автомат включён), «нет питания» — разомкнут.</div>;
     case "cover":
       return <div className="row"><button disabled={disabled} onClick={() => c("open")}>▲ Открыть</button>
         <button disabled={disabled} onClick={() => c("stop")}>■ Стоп</button>
