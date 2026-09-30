@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useStore } from "../store.jsx";
 import { Rs485Window, ZigbeeWindow } from "../components/ServiceTools.jsx";
+import { ReplaceWizard, SshWindow } from "../components/ReplaceWizard.jsx";
 
 const TYPE_RU = { ha: "Home Assistant", jethub_mqtt: "JetHub MQTT", kitchen_vent: "JetHub вентиляция" };
 
@@ -158,6 +159,8 @@ export default function ControllersPage() {
       {form && <Form initial={form} types={data.types} onDone={() => { setForm(null); load(); }} />}
       {svc?.kind === "zigbee" && <ZigbeeWindow driver={svc.driver} onClose={() => setSvc(null)} />}
       {svc?.kind === "rs485" && <Rs485Window driver={svc.driver} onClose={() => setSvc(null)} />}
+      {svc?.kind === "ssh" && <SshWindow ctrl={svc.ctrl} onClose={() => { setSvc(null); loadBackups(); }} />}
+      {svc?.kind === "replace" && <ReplaceWizard ctrl={svc.ctrl} onClose={() => { setSvc(null); load(); }} />}
 
       <section className="card" style={{ padding: 0, overflow: "auto" }}>
         <table>
@@ -178,7 +181,10 @@ export default function ControllersPage() {
                   {c.type === "jethub_mqtt" && c.enabled && <>
                     <button onClick={() => setSvc({ kind: "zigbee", driver: c.id })} title="Сопряжение Zigbee-устройств и назначение ролей">Zigbee</button>
                     <button onClick={() => setSvc({ kind: "rs485", driver: c.id })} title="Тест линии RS-485 и связи с ПЧ">RS-485</button>
+                    <button onClick={() => setSvc({ kind: "ssh", ctrl: c })} title="SSH-доступ SCADA (для полного бэкапа и замены)">SSH</button>
                   </>}
+                  {c.type === "jethub_mqtt" && <button className="danger" onClick={() => setSvc({ kind: "replace", ctrl: c })}
+                    title="Поднять новый контроллер вместо вышедшего из строя по бэкапу">Заменить</button>}
                   <button onClick={() => setForm({ ...c, secret: "" })}>Изменить</button>
                   <button onClick={() => toggle(c)}>{c.enabled ? "Отключить" : "Включить"}</button>
                   <button className="danger" onClick={() => del(c)}>Удалить</button>

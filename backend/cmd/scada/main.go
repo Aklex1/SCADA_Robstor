@@ -126,7 +126,7 @@ func main() {
 		}
 		ctrlBackupDir = filepath.Join(base, "controllers")
 	}
-	ctrlBackups := core.NewCtrlBackups(hub, ctrlBackupDir, log)
+	ctrlBackups := core.NewCtrlBackups(hub, ctrls, ctrlBackupDir, log)
 	go ctrlBackups.RunScheduler(ctx)
 	if dir := env.Get("BACKUP_DIR", "backups"); dir != "off" {
 		keep, hour := 14, 3

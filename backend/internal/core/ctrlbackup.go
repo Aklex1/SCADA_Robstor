@@ -45,17 +45,18 @@ type CtrlBackupInfo struct {
 }
 
 type CtrlBackups struct {
-	hub  *Hub
-	dir  string
-	keep int
-	log  *slog.Logger
+	hub   *Hub
+	ctrls *Controllers // SSH part of JetHub backups
+	dir   string
+	keep  int
+	log   *slog.Logger
 
 	mu      sync.Mutex
 	running map[string]bool
 }
 
-func NewCtrlBackups(h *Hub, dir string, log *slog.Logger) *CtrlBackups {
-	return &CtrlBackups{hub: h, dir: dir, keep: 10, log: log.With("module", "ctrl-backup"), running: map[string]bool{}}
+func NewCtrlBackups(h *Hub, ctrls *Controllers, dir string, log *slog.Logger) *CtrlBackups {
+	return &CtrlBackups{hub: h, ctrls: ctrls, dir: dir, keep: 10, log: log.With("module", "ctrl-backup"), running: map[string]bool{}}
 }
 
 const ctrlBackupKey = "ctrlbackup:"
@@ -145,6 +146,22 @@ func (b *CtrlBackups) Run(ctx context.Context, a Actor, id string) (CtrlBackupSt
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	files, err := ex.ExportConfig(cctx)
 	cancel()
+	if err == nil && b.ctrls != nil { // JetHub: application files over SSH (needed to rebuild a failed controller)
+		extra, ferr := b.ctrls.JetHubFiles(ctx, id)
+		switch {
+		case errors.Is(ferr, errNotJetHub):
+		case ferr != nil:
+			w := "файлы контроллера не сохранены: " + ferr.Error()
+			if errors.Is(ferr, ErrNoSSHKey) {
+				w = "файлы приложений и конфигурация не сохранены: нет SSH-доступа SCADA (Контроллеры → SSH)"
+			}
+			files["_warnings.txt"] = append(files["_warnings.txt"], []byte(w+"\n")...)
+		default:
+			for k, v := range extra {
+				files[k] = v
+			}
+		}
+	}
 	if err == nil {
 		st.Dir = filepath.Join(b.dir, safeDir(id), now.Format("2006-01-02_1504"))
 		err = writeFiles(st.Dir, files, &st)
