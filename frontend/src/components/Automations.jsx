@@ -80,6 +80,12 @@ function Card({ a, td }) {
           <Stepper value={a.params[p.key] ?? p.default} step={p.step || 0.5} unit={p.unit === "°C" || p.key === "setpoint" ? "°" : ""}
             disabled={!isOp} onChange={(v) => set(p.key, v)} />
         </div>
+      ) : p.kind === "bool" ? (
+        <label key={p.key} className="row toggle-row" style={{ justifyContent: "space-between", gap: 10 }} title={p.hint || ""}>
+          <span className="muted">{p.title}</span>
+          <input type="checkbox" className="toggle" checked={!!(a.params[p.key] ?? p.default)} disabled={!isOp}
+            onChange={(e) => set(p.key, e.target.checked)} />
+        </label>
       ) : p.kind === "select" ? (
         <div key={p.key} className="row" style={{ justifyContent: "space-between" }}>
           <span className="muted">{p.title}</span>
@@ -272,6 +278,8 @@ export function AutomationEditor({ initial, onClose }) {
             {p.kind === "number" && <input type="number" step={p.step || 0.1} value={a.params?.[p.key] ?? p.default}
               disabled={d && !p.operator} onChange={(e) => setP(p.key, e.target.value === "" ? p.default : Number(e.target.value))} />}
             {p.kind === "text" && <input value={a.params?.[p.key] ?? p.default} disabled={d} onChange={(e) => setP(p.key, e.target.value)} />}
+            {p.kind === "bool" && <input type="checkbox" className="toggle" checked={!!(a.params?.[p.key] ?? p.default)}
+              disabled={d && !p.operator} onChange={(e) => setP(p.key, e.target.checked)} />}
             {p.kind === "select" && (
               <select value={a.params?.[p.key] ?? p.default} disabled={d && !p.operator} onChange={(e) => setP(p.key, e.target.value)}>
                 {p.options.map((o) => <option key={o.value} value={o.value}>{o.title}</option>)}
