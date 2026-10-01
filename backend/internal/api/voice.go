@@ -261,23 +261,27 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 	case len(in.Targets) > massConfirm && controlAction[in.Action]:
 		// mass command: ask first, execute on «да» (within 30 s)
 		voicePending.put(actor(r).User, in)
-		var names []string
-		for i, id := range in.Targets {
-			if i == 3 {
-				break
-			}
-			names = append(names, name(id))
-		}
+		// ask by the section / location name, without listing the devices
 		verb := map[string]string{"on": "Включить", "off": "Выключить", "open": "Открыть", "close": "Закрыть", "stop": "Остановить",
-			"set_speed": fmt.Sprintf("Поставить скорость %.0f%% на", in.Value), "set_temperature": fmt.Sprintf("Поставить %.0f градусов на", in.Value)}[in.Action]
-		where := ""
-		if seg := p.Segments[in.Segment]; seg != nil {
-			where = " в разделе «" + seg.Name + "»"
-		} else if in.Location != "" && p.Locations[in.Location] != nil {
-			where = " в локации «" + p.Locations[in.Location].Name + "»"
+			"set_speed": fmt.Sprintf("Поставить скорость %.0f%% —", in.Value), "set_temperature": fmt.Sprintf("Поставить %.0f градусов —", in.Value)}[in.Action]
+		what := fmt.Sprintf("%d %s", len(in.Targets), devicesWord(len(in.Targets)))
+		switch {
+		case p.Segments[in.Segment] != nil:
+			what = "раздел «" + p.Segments[in.Segment].Name + "»"
+		case in.Location != "" && p.Locations[in.Location] != nil:
+			what = "все приборы в локации «" + p.Locations[in.Location].Name + "»"
+			lights := true
+			for _, id := range in.Targets {
+				if n := p.Nodes[id]; n == nil || n.Kind != "light" {
+					lights = false
+				}
+			}
+			if lights {
+				what = "весь свет в локации «" + p.Locations[in.Location].Name + "»"
+			}
 		}
 		rep.OK, rep.Confirm = true, true
-		rep.Say = fmt.Sprintf("%s %d %s%s: %s и другие? Скажите «да» или «нет».", verb, len(in.Targets), devicesWord(len(in.Targets)), where, strings.Join(names, ", "))
+		rep.Say = verb + " " + what + "? Скажите «да» или «нет»."
 	default:
 		voicePending.take(actor(r).User)
 		rep = a.voiceExecute(r, sc, cfg, in, name)

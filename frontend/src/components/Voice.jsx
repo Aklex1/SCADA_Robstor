@@ -70,7 +70,11 @@ function sayBrowser(text, cfg) {
       u.rate = cfg?.rate || 1;
       u.pitch = cfg?.gender === "male" ? 0.95 : 1.05;
       keepUtter.add(u);
-      u.onend = u.onerror = () => { keepUtter.delete(u); next(); };
+      // Chrome sometimes never fires onend (or blocks speech without a click): don't hang the queue
+      let over = false;
+      const end = () => { if (over) return; over = true; clearTimeout(safety); keepUtter.delete(u); next(); };
+      const safety = setTimeout(end, 2500 + parts[i - 1].length * 110);
+      u.onend = u.onerror = end;
       ss.speak(u);
     };
     timer = setInterval(() => { if (ss.paused) ss.resume(); }, 2000); // Chrome stalls after ~15 s otherwise
@@ -78,21 +82,56 @@ function sayBrowser(text, cfg) {
   });
 }
 
-async function sayServer(text, cfg) {
+// Audio for the server voice goes through one AudioContext. Chrome lets a page start sound only after
+// a click/key press on it; the context is unlocked by the first such gesture and then plays at once,
+// also for answers to spoken commands (no gesture there).
+let actx = null;
+function audioCtx() {
+  if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); }
+  return actx;
+}
+if (typeof window !== "undefined") {
+  const unlock = () => { try { const c = audioCtx(); if (c && c.state !== "running") c.resume(); } catch {} };
+  ["pointerdown", "keydown", "touchend"].forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
+}
+
+async function sayServer(text, cfg, gen) {
   const res = await fetch("/api/voice/tts", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
     body: JSON.stringify({ text, voice: cfg?.svoice || "" }),
   });
   if (!res.ok) throw new Error("tts " + res.status);
-  const url = URL.createObjectURL(await res.blob());
-  await new Promise((done, fail) => {
-    const au = new Audio(url);
-    const finish = () => { cutCurrent = null; URL.revokeObjectURL(url); done(); };
-    cutCurrent = () => { au.pause(); finish(); };
-    au.onended = finish;
-    au.onerror = () => { cutCurrent = null; URL.revokeObjectURL(url); fail(new Error("audio")); };
-    au.play().catch((e) => { cutCurrent = null; URL.revokeObjectURL(url); fail(e); });
-  });
+  const data = await res.arrayBuffer();
+  if (gen !== speakGen) return; // stopped or replaced while synthesizing
+  const c = audioCtx();
+  if (c && c.state !== "running") { try { await Promise.race([c.resume(), new Promise((r) => setTimeout(r, 150))]); } catch {} }
+  if (c && c.state === "running") {
+    const buf = await c.decodeAudioData(data);
+    if (gen !== speakGen) return;
+    await new Promise((done) => {
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      const safety = setTimeout(() => finish(), buf.duration * 1000 + 1500);
+      const finish = () => { clearTimeout(safety); cutCurrent = null; done(); };
+      cutCurrent = () => { try { src.stop(); } catch {} finish(); };
+      src.onended = finish;
+      src.start();
+    });
+    return;
+  }
+  // no unlocked context yet: try a plain <audio> (works if the page already had a click)
+  const url = URL.createObjectURL(new Blob([data], { type: "audio/wav" }));
+  try {
+    await new Promise((done, fail) => {
+      const au = new Audio(url);
+      const finish = () => { cutCurrent = null; done(); };
+      cutCurrent = () => { au.pause(); finish(); };
+      au.onended = finish;
+      au.onerror = () => { cutCurrent = null; fail(new Error("audio")); };
+      au.play().catch((e) => { cutCurrent = null; fail(e); });
+    });
+  } finally { URL.revokeObjectURL(url); }
 }
 
 let speakingNow = 0;
@@ -108,7 +147,7 @@ export function speak(text, cfg, { queue = false } = {}) {
     speakingNow++;
     try {
       if (cfg?.tts === "server") {
-        try { await sayServer(clean, cfg); return; } catch { if (gen !== speakGen) return; }
+        try { await sayServer(clean, cfg, gen); return; } catch (e) { console.warn("voice: server audio failed, using browser voice", e); if (gen !== speakGen) return; }
       }
       await sayBrowser(clean, cfg);
     } finally { speakingNow--; }
