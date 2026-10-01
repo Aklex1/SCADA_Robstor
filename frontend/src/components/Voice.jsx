@@ -226,6 +226,8 @@ export default function VoiceAssistant() {
   const rec = useRef(null);
   const alwaysRef = useRef(always);
   alwaysRef.current = always && !touch;
+  const micOKRef = useRef(micOK);
+  micOKRef.current = micOK;
   const cfgRef = useRef(voice);
   cfgRef.current = voice;
 
@@ -255,7 +257,10 @@ export default function VoiceAssistant() {
     try {
       const r = await api("/api/voice/command", { method: "POST", body: { text: t } });
       setAnswer(r);
-      speak(r.say, cfgRef.current, { queue: query });
+      const spoken = speak(r.say, cfgRef.current, { queue: query });
+      // «…? Скажите да или нет»: once the question is spoken, start recognition afresh — Chrome would
+      // otherwise glue the answer to the assistant's own words heard from the speakers (and drop it)
+      if (r.confirm) spoken.then(() => { if (alwaysRef.current && micOKRef.current) { listen(true); wake(12000); } });
       return r;
     } catch (e) {
       const msg = friendly(e);
@@ -307,6 +312,7 @@ export default function VoiceAssistant() {
       const idx = e.results.length - 1;
       const res = e.results[idx];
       const text = res[0].transcript;
+      console.debug("voice heard", idx, res.isFinal ? "final" : "interim", JSON.stringify(text), isSpeaking() ? "(while speaking)" : "");
       if (handled.has(idx)) return;
       const named = wakeRe.test(text);
       const followUp = continuous && !named && Date.now() < awakeUntil.current; // command right after «Искра»
@@ -321,8 +327,9 @@ export default function VoiceAssistant() {
       quietTimer = setTimeout(() => act(idx, text), QUIET);
     };
     r.onend = () => {
+      if (rec.current !== r) return; // replaced by a fresh session
       setListening(false);
-      if (continuous && alwaysRef.current) setTimeout(() => listen(true), 300);
+      if (continuous && alwaysRef.current) setTimeout(() => { if (rec.current === r) listen(true); }, 300);
     };
     r.onerror = (e) => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") { setMicOK(false); setAlways(false); }
@@ -425,6 +432,12 @@ export default function VoiceAssistant() {
           <div className="voice-heard">{heard ? `«${heard}»` : touch ? "Нажмите «Голосовая команда» и скажите" : ""}</div>
           {answer && (
             <div className={"voice-answer " + (answer.wait ? "wait" : answer.ok ? "ok" : "bad")}>
+              {answer.confirm && (
+                <span className="row" style={{ gap: 8, float: "right" }}>
+                  <button className="primary" onClick={() => send("да")}>Да</button>
+                  <button onClick={() => send("нет")}>Нет</button>
+                </span>
+              )}
               {answer.wait ? <span className="row" style={{ gap: 10 }}><span className="vthink" aria-hidden><i /><i /><i /></span>{answer.say}</span> : answer.lines?.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : answer.say}
             </div>
           )}
