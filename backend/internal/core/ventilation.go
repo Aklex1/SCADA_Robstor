@@ -44,8 +44,10 @@ func init() {
 
 // boostState per boost scenario (engine memory; a restart during an active boost restarts it if the signal is on).
 type boostState struct {
-	prev  bool // last trigger state (edge detection)
-	until time.Time
+	prev     bool // last trigger state (edge detection)
+	until    time.Time
+	start    time.Time
+	yielded  bool // a person switched the fans by hand during the boost: it gave way until the next trigger
 	saved map[string]fanSnap // fans that were in "Ручной" at the start: restored after the boost
 }
 
@@ -162,7 +164,11 @@ func (e *Engine) runBoost(ctx context.Context, a *Automation, now time.Time) Aut
 		b = &boostState{}
 		e.boosts[a.ID] = b
 	}
-	prev, until := b.prev, b.until
+	prev, until, start := b.prev, b.until, b.start
+	if !on {
+		b.yielded = false
+	}
+	yielded := b.yielded
 	e.mu.Unlock()
 
 	anyMode := boolParam(a.Params, "any_mode") // also in "Ручной"
@@ -176,7 +182,7 @@ func (e *Engine) runBoost(ctx context.Context, a *Automation, now time.Time) Aut
 	switch {
 	case on && !prev && !active && (fansAuto || anyMode): // signal rising edge
 		until = now.Add(time.Duration(num(a.Params, "minutes", 60) * float64(time.Minute)))
-		active = true
+		active, start = true, now
 		saved := map[string]fanSnap{}
 		for _, id := range a.Outputs["fans"] { // remember manual fans to give them back as they were
 			if !e.hub.IsAuto(id) {
@@ -198,9 +204,19 @@ func (e *Engine) runBoost(ctx context.Context, a *Automation, now time.Time) Aut
 	case active && now.After(until):
 		until, active = time.Time{}, false
 		e.endBoost(ctx, a, "время вышло")
+	case active && manualSince(e.hub, a.Outputs["fans"], start):
+		// a person switched the supply/exhaust by hand: the boost gives way (fans stay as set) until the grill
+		// is switched off and on again
+		until, active, yielded = time.Time{}, false, true
+		e.mu.Lock()
+		b.saved = nil
+		e.mu.Unlock()
+		e.log.Info("boost yielded to manual control", "scenario", a.Name)
+		e.hub.Journal(ctx, store.JournalEntry{Level: "info", Category: "command", Username: "автоматизация", Source: "auto", Location: a.Location,
+			Message: a.Name + ": вентиляция переключена вручную — форсирование отменено до следующего включения гриля"})
 	}
 	e.mu.Lock()
-	b.prev, b.until = on, until
+	b.prev, b.until, b.start, b.yielded = on, until, start, yielded
 	e.mu.Unlock()
 
 	if active {
@@ -218,6 +234,8 @@ func (e *Engine) runBoost(ctx context.Context, a *Automation, now time.Time) Aut
 		return st
 	}
 	switch {
+	case yielded:
+		st.Action = "отменён вручную до следующего включения гриля"
 	case !fansAuto && !anyMode:
 		st.Action = "ожидание (вентиляторы не в «Авто»)"
 	case on:
@@ -272,4 +290,14 @@ func (e *Engine) endBoost(ctx context.Context, a *Automation, why string) {
 	}
 	e.hub.Journal(ctx, store.JournalEntry{Category: "command", Username: "автоматизация", Source: "auto", Location: a.Location,
 		Message: "«" + a.Name + "» завершён: " + why})
+}
+
+// manualSince: a person commanded one of the nodes after t.
+func manualSince(h *Hub, ids []string, t time.Time) bool {
+	for _, id := range ids {
+		if m := h.ManualAt(id); !t.IsZero() && m.After(t) {
+			return true
+		}
+	}
+	return false
 }

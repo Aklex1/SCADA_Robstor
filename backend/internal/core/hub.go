@@ -55,6 +55,7 @@ type Hub struct {
 	log   *slog.Logger
 
 	mu           sync.RWMutex
+	manualAt     map[string]time.Time // last successful command by a person (ui/telegram/voice) per node
 	states       map[string]*NodeState
 	modes        map[string]bool // node -> auto
 	control      map[string]bool // segment full id -> control enabled
@@ -582,9 +583,23 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 	if err != nil {
 		e.Level = "error"
 		e.Message += " — ошибка: " + err.Error()
+	} else if a.Source == "ui" || a.Source == "telegram" || a.Source == "voice" {
+		h.mu.Lock()
+		if h.manualAt == nil {
+			h.manualAt = map[string]time.Time{}
+		}
+		h.manualAt[nodeID] = time.Now()
+		h.mu.Unlock()
 	}
 	h.journal(ctx, e)
 	return err
+}
+
+// ManualAt: when a person last commanded the node (zero if never since start).
+func (h *Hub) ManualAt(nodeID string) time.Time {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.manualAt[nodeID]
 }
 
 func actionRU(a string) string {
