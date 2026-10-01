@@ -270,14 +270,28 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			what = "раздел «" + p.Segments[in.Segment].Name + "»"
 		case in.Location != "" && p.Locations[in.Location] != nil:
 			what = "все приборы в локации «" + p.Locations[in.Location].Name + "»"
-			lights := true
+			lights, curtains := true, true
+			zones := map[string]bool{}
 			for _, id := range in.Targets {
-				if n := p.Nodes[id]; n == nil || n.Kind != "light" {
+				n := p.Nodes[id]
+				if n == nil || n.Kind != "light" {
 					lights = false
 				}
+				if n == nil || (n.Kind != "cover" && n.Kind != "action") {
+					curtains = false
+				} else {
+					zones[n.Zone] = true
+				}
 			}
-			if lights {
+			switch {
+			case lights:
 				what = "весь свет в локации «" + p.Locations[in.Location].Name + "»"
+			case curtains && len(zones) == 1 && !zones[""]:
+				for z := range zones {
+					what = "шторы в зоне «" + z + "»"
+				}
+			case curtains:
+				what = "все шторы в локации «" + p.Locations[in.Location].Name + "»"
 			}
 		}
 		rep.OK, rep.Confirm = true, true

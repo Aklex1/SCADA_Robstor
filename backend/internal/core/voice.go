@@ -307,9 +307,13 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		}
 	}
 	// "свет / освещение / лампы" = lighting
-	lightWord := false
+	lightWord, curtainWord := false, false
 	var target []string
 	for _, s := range rest {
+		if hasPrefixAny(s, "штор", "жалюз", "рулон", "портьер", "занавес") { // «шторы» = the curtains of the place
+			curtainWord = true
+			continue
+		}
 		if hasPrefixAny(s, "свет", "освещ", "просвещ", "ламп", "люстр") { // «просвещение»: misheard «освещение»
 			lightWord = true
 			continue
@@ -373,6 +377,42 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		}
 		in.All = true
 		return in
+	}
+	// «закрой шторы (в офисе)», «открой шторы у архитекторов»: curtains of the place / zone
+	if curtainWord && controlActions[in.Action] {
+		var cs []VoiceNode
+		named := false // sections called «Шторы…» first (not security shutters in the same system)
+		for _, n := range pool {
+			if n.System == "curtains" && (n.Kind == "cover" || n.Kind == "action") && hasCurtainWord(n.SegmentName) {
+				named = true
+			}
+		}
+		for _, n := range pool {
+			if n.System != "curtains" || (n.Kind != "cover" && n.Kind != "action") || (named && !hasCurtainWord(n.SegmentName)) {
+				continue
+			}
+			if len(target) > 0 && matchScore(target, n) == 0 {
+				continue
+			}
+			cs = append(cs, n)
+		}
+		// group buttons («Все портьеры», «Все рулонные») instead of each curtain's up/down buttons
+		var groups []VoiceNode
+		for _, n := range cs {
+			if n.Kind == "action" && strings.HasPrefix(strings.ToLower(n.Name), "все ") {
+				groups = append(groups, n)
+			}
+		}
+		if len(groups) > 0 && len(target) == 0 {
+			cs = groups
+		}
+		if len(cs) > 0 {
+			for _, n := range cs {
+				in.Targets = append(in.Targets, n.ID)
+			}
+			in.All = true
+			return in
+		}
 	}
 	// "весь свет (в офисе)" / "свет в офисе" without a name
 	if lightWord && (in.All || len(target) == 0) {
@@ -655,4 +695,9 @@ func verbAction(w string) string {
 		return "stop"
 	}
 	return ""
+}
+
+func hasCurtainWord(s string) bool {
+	s = strings.ToLower(s)
+	return strings.Contains(s, "штор") || strings.Contains(s, "жалюз") || strings.Contains(s, "портьер") || strings.Contains(s, "рулон")
 }
