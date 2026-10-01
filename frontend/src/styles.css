@@ -513,3 +513,5 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .vnames-loc label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
 .vnames-loc label b { color: var(--text); }
 .vnames-loc input { width: 100%; min-width: 0; color: var(--text); }
+.voice-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.voice-options button { padding: 6px 12px; border-radius: 999px; font-size: 13px; }

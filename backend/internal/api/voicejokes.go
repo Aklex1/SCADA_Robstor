@@ -1,8 +1,14 @@
 package api
 
 import (
+	"context"
+	"fmt"
 	"math/rand"
+	"net/http"
+	"strings"
 	"sync"
+
+	"scada/internal/store"
 )
 
 // Easter egg «Искра, пошути»: short office jokes (written for ROBSTOR SCADA). Each user hears them
@@ -46,14 +52,60 @@ var jokeQueue = struct {
 	m map[string][]int
 }{m: map[string][]int{}}
 
-func nextJoke(user string) string {
+// own jokes added by the admin («Настройки» → «Голосовой помощник» → «Свои шутки»), one per line
+const voiceJokesSetting = "voice:jokes"
+
+func (a *API) allJokes(ctx context.Context) []string {
+	var own string
+	_, _ = a.Store.GetSetting(ctx, voiceJokesSetting, &own)
+	out := append([]string{}, voiceJokes...)
+	for _, l := range strings.Split(own, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func (a *API) nextJoke(ctx context.Context, user string) string {
+	all := a.allJokes(ctx)
 	jokeQueue.Lock()
 	defer jokeQueue.Unlock()
 	q := jokeQueue.m[user]
-	if len(q) == 0 {
-		q = rand.Perm(len(voiceJokes))
+	if len(q) == 0 || q[0] >= len(all) {
+		q = rand.Perm(len(all))
 	}
-	j := voiceJokes[q[0]]
+	j := all[q[0]]
 	jokeQueue.m[user] = q[1:]
 	return j
+}
+
+func (a *API) voiceJokesGet(w http.ResponseWriter, r *http.Request) {
+	var own string
+	_, _ = a.Store.GetSetting(r.Context(), voiceJokesSetting, &own)
+	writeJSON(w, 200, map[string]any{"own": own, "builtin": len(voiceJokes)})
+}
+
+func (a *API) voiceJokesSave(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Own string }
+	if decode(r, &req) != nil || len(req.Own) > 200000 {
+		fail(w, 400, "неверный запрос")
+		return
+	}
+	n := 0
+	for _, l := range strings.Split(req.Own, "\n") {
+		if strings.TrimSpace(l) != "" {
+			n++
+		}
+	}
+	if err := a.Store.SetSetting(r.Context(), voiceJokesSetting, req.Own, actor(r).User); err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	jokeQueue.Lock()
+	jokeQueue.m = map[string][]int{}
+	jokeQueue.Unlock()
+	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "info", Category: "config", Username: actor(r).User, Source: "ui",
+		Message: fmt.Sprintf("Голосовой помощник: свои шутки (%d)", n)})
+	writeJSON(w, 200, map[string]any{"own": req.Own, "count": n})
 }

@@ -121,6 +121,30 @@ type voiceReply struct {
 	Done   []string         `json:"done,omitempty"`
 	// Confirm: the assistant asked «да или нет?» — the client listens for the answer without the name
 	Confirm bool `json:"confirm,omitempty"`
+	// Options: answers as buttons («Офис» / «Ресторан», devices with the same name)
+	Options []voiceOption `json:"options,omitempty"`
+}
+
+type voiceOption struct {
+	Label string `json:"label"`
+	Text  string `json:"text"` // the command sent when pressed
+}
+
+// verbFor: the spoken verb of an action for a button command.
+func verbFor(in core.VoiceIntent) string {
+	switch in.Action {
+	case "on":
+		return "включи"
+	case "off":
+		return "выключи"
+	case "open":
+		return "открой"
+	case "close":
+		return "закрой"
+	case "stop":
+		return "останови"
+	}
+	return ""
 }
 
 func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +211,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 	case in.Action == "unknown":
 		rep.Say = "Команда не распозналась, повторите, пожалуйста."
 	case in.Action == "joke":
-		rep.OK, rep.Say = true, nextJoke(actor(r).User)
+		rep.OK, rep.Say = true, a.nextJoke(r.Context(), actor(r).User)
 	case in.Action == "undo":
 		voicePending.take(actor(r).User)
 		rep = a.voiceUndoLast(r, sc, cfg, name)
@@ -203,6 +227,17 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		} else {
 			rep.OK, rep.Say = true, "Хорошо."
 		}
+	case in.AskLocation:
+		seen := map[string]bool{}
+		var locs []string
+		for _, id := range in.Ambiguous {
+			if l := p.Locations[p.Nodes[id].Location]; l != nil && !seen[l.ID] {
+				seen[l.ID] = true
+				locs = append(locs, "«"+l.Name+"»")
+				rep.Options = append(rep.Options, voiceOption{Label: l.Name, Text: in.Text + " в " + l.Name})
+			}
+		}
+		rep.Say = "Уточните, где: " + strings.Join(locs, " или ") + "? Например: «открой шторы в офисе»."
 	case len(in.Ambiguous) > 0:
 		var names []string
 		for i, id := range in.Ambiguous {
@@ -213,6 +248,21 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			names = append(names, name(id))
 		}
 		rep.Say = "Уточните, какой: " + strings.Join(names, ", ") + "?"
+		if v := verbFor(in); v != "" {
+			for i, id := range in.Ambiguous {
+				if i == 8 {
+					break
+				}
+				label, where := name(id), ""
+				if n := p.Nodes[id]; n != nil && p.Locations[n.Location] != nil {
+					where = " в " + p.Locations[n.Location].Name
+					if n.Zone != "" {
+						label += " (" + n.Zone + ")"
+					}
+				}
+				rep.Options = append(rep.Options, voiceOption{Label: label, Text: v + " " + name(id) + where})
+			}
+		}
 	case in.Action == "query_temp" && len(in.Targets) == 0:
 		if in.Location != "" {
 			rep.Say = "В локации «" + p.Locations[in.Location].Name + "» нет датчиков температуры."

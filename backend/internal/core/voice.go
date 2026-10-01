@@ -45,6 +45,7 @@ type VoiceIntent struct {
 	Location  string   `json:"location,omitempty"`
 	Segment   string   `json:"segment,omitempty"` // a section named in the phrase («освещение разработчики»)
 	Unsure    bool     `json:"unsure,omitempty"`  // some words were not understood: ask before executing
+	AskLocation bool   `json:"ask_location,omitempty"` // the same thing in several locations: ask which one
 	All       bool     `json:"all,omitempty"`
 	Text      string   `json:"text"` // normalized phrase
 }
@@ -447,6 +448,18 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			}
 			cs = bestCs
 		}
+		// curtains in several locations and no place named: never guess — ask where
+		locs := map[string]string{}
+		for _, n := range cs {
+			locs[n.Location] = n.LocationName
+		}
+		if len(locs) > 1 && in.Location == "" {
+			for _, n := range cs {
+				in.Ambiguous = append(in.Ambiguous, n.ID)
+			}
+			in.AskLocation = true
+			return in
+		}
 		// group buttons («Все портьеры», «Все рулонные») instead of each curtain's up/down buttons
 		var groups []VoiceNode
 		for _, n := range cs {
@@ -461,6 +474,7 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			in.Targets = append(in.Targets, n.ID)
 		}
 		in.All = len(cs) > 1
+		in.Unsure = len(cs) > 1 // several curtains move only after «да»
 		return in // a phrase about curtains never falls through to lamps («штору 6» is not «линия 6»)
 	}
 	// "весь свет (в офисе)" / "свет в офисе" without a name

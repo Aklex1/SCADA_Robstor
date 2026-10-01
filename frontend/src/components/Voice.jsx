@@ -227,6 +227,7 @@ export default function VoiceAssistant() {
   const rec = useRef(null);
   const alwaysRef = useRef(always);
   alwaysRef.current = always && !touch;
+  const consumeRef = useRef(null);
   const micOKRef = useRef(micOK);
   micOKRef.current = micOK;
   const cfgRef = useRef(voice);
@@ -262,7 +263,7 @@ export default function VoiceAssistant() {
       // «…? Скажите да или нет»: once the question is spoken, start recognition afresh — Chrome would
       // otherwise glue the answer to the assistant's own words heard from the speakers (and drop it)
       // after every answer recognition starts afresh: pieces heard while she talked must not stick to the next command
-      spoken.then(() => { if (alwaysRef.current && micOKRef.current && !touch) { listen(true); if (r.confirm) wake(12000); } });
+      spoken.then(() => { consumeRef.current?.(); if (r.confirm) wake(12000); }); // drop what was heard while she talked
       return r;
     } catch (e) {
       const msg = friendly(e);
@@ -284,7 +285,9 @@ export default function VoiceAssistant() {
     // A phrase without an action («освещение разработчики» … pause) is kept until «…включи» comes.
     const QUIET = 700;
     const VERB_RE = /(включ|выключ|отключ|зажг|погас|потуш|запуст|откр|закр|подним|опуст|останов|стоп|постав|установ|выстав|сдела|измен|какая|какой|сколько|что|отмен|верни|^\s*да|^\s*нет|помощ|помоги|умееш|можешь|команд|подтвержд|выполня|давай|конечно|не надо|отстав|пошут|шут|анекдот|развесел|рассмеш|температур|градус)/i;
-    let base = 0, len = 0, quietTimer = null, sentText = "";
+    // base: the first result piece not yet taken; skip: words of that piece already taken (Chrome keeps
+    // extending an unfinished piece — «…скажите да или нет» heard from the speakers, then your «да»)
+    let base = 0, len = 0, skip = 0, quietTimer = null, sentText = "", results = null;
     // the name anywhere in the phrase; the command is what follows it
     const splitWake = (text) => {
       // the last «Искра» wins: an unfinished phrase before it is dropped
@@ -296,10 +299,19 @@ export default function VoiceAssistant() {
     const unfinished = (t) => {
       const w = t.toLowerCase().split(/\s+/).pop() || "";
       return ["в", "во", "на", "у", "к", "по", "с", "со", "и", "все", "всё", "весь", "всю", "свет", "лампы", "лампу", "раздел", "локацию", "локации"].includes(w)
-        || /^(освещ|просвещ)/.test(w)
+        || /^(освещ|просвещ|штор|жалюз|портьер)/.test(w)
         || (/^(включ|выключ|отключ|зажг|погас|откр|закр|постав|установ)/.test(w) && t.trim().split(/\s+/).length === 1); // the verb alone
     };
-    const consume = () => { base = len; clearTimeout(quietTimer); };
+    const consume = () => {
+      clearTimeout(quietTimer);
+      const last = results && len > 0 ? results[len - 1] : null;
+      if (last && !last.isFinal) { // keep listening to the rest of this piece
+        if (base === len - 1) skip += last[0].transcript.trim().split(/\s+/).length - skip;
+        else skip = last[0].transcript.trim().split(/\s+/).length;
+        base = len - 1;
+      } else { base = len; skip = 0; }
+    };
+    consumeRef.current = consume;
     // «…? Скажите да или нет»: listen for the answer without the name
     const after = (rep) => (rep?.confirm ? wake(15000) : sleep());
     const act = (text) => {
@@ -322,8 +334,11 @@ export default function VoiceAssistant() {
       len = e.results.length;
       const parts = [];
       let final = true;
+      results = e.results;
       for (let i = base; i < len; i++) {
-        parts.push(e.results[i][0].transcript);
+        let t = e.results[i][0].transcript;
+        if (i === base && skip) t = t.trim().split(/\s+/).slice(skip).join(" ");
+        parts.push(t);
         if (!e.results[i].isFinal) final = false;
       }
       const text = parts.join(" ").replace(/\s+/g, " ").trim();
@@ -471,6 +486,11 @@ export default function VoiceAssistant() {
                 </span>
               )}
               {answer.wait ? <span className="row" style={{ gap: 10 }}><span className="vthink" aria-hidden><i /><i /><i /></span>{answer.say}</span> : answer.lines?.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : answer.say}
+              {answer.options?.length > 0 && (
+                <div className="voice-options">
+                  {answer.options.map((o) => <button key={o.text} onClick={() => send(o.text)}>{o.label}</button>)}
+                </div>
+              )}
             </div>
           )}
           {allowed && (

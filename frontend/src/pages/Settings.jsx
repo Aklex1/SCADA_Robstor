@@ -80,6 +80,35 @@ function VoiceNames() {
   );
 }
 
+// «Искра, пошути»: own jokes in addition to the built-in ones, one per line
+function VoiceJokes() {
+  const { toast } = useStore();
+  const [j, setJ] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { api("/api/voice/jokes").then(setJ).catch(() => {}); }, []);
+  if (!j) return null;
+  const count = (j.own || "").split("\n").filter((l) => l.trim()).length;
+  const save = async () => {
+    try { const r = await api("/api/voice/jokes", { method: "PUT", body: { own: j.own } }); toast(`Сохранено: ${r.count}`); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  return (
+    <div className="vnames">
+      <button className="ghost vnames-head" onClick={() => setOpen(!open)}>
+        <span>{open ? "▾" : "▸"} Шутки для «пошути»</span>
+        <span className="muted">встроенных {j.builtin}, своих {count}</span>
+      </button>
+      {open && (
+        <>
+          <div className="muted" style={{ fontSize: 12 }}>Свои шутки — по одной на строку. Искра рассказывает их вперемешку со встроенными, без повторов.</div>
+          <textarea rows={8} value={j.own || ""} onChange={(e) => setJ({ ...j, own: e.target.value })} placeholder="Одна шутка — одна строка" style={{ width: "100%", resize: "vertical" }} />
+          <div><button className="primary" onClick={save}>Сохранить шутки</button></div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function VoiceCard() {
   const { toast, dispatch } = useStore();
   const [v, setV] = useState(null);
@@ -144,6 +173,7 @@ function VoiceCard() {
         <button className="primary" onClick={preview}>▶ Прослушать</button>
       </div>
       <VoiceNames />
+      <VoiceJokes />
       <ul className="vcard-notes">
         <li><b>Сервер SCADA</b> — нейроголоса Piper прямо на ПК SCADA: бесплатно, без интернета, одинаково на всех устройствах (Ирина; Денис, Дмитрий).</li>
         <li><b>Браузер устройства</b> — голоса системы: лучше всего в Edge (Svetlana, Dariya). {voices.length ? `В этом браузере русских голосов: ${voices.length}.` : ""}</li>

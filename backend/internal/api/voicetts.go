@@ -3,6 +3,8 @@ package api
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,16 +26,49 @@ import (
 //   PIPER_DIR (default .tools/piper): piper/piper.exe + voices/<id>.onnx(.json)
 
 type piperVoice struct {
-	ID     string `json:"id"`
-	File   string `json:"-"`
-	Name   string `json:"name"`
-	Gender string `json:"gender"`
+	ID      string `json:"id"`
+	File    string `json:"-"`
+	Name    string `json:"name"`
+	Gender  string `json:"gender"`
+	Engine  string `json:"engine"` // piper | vosk
+	Speaker int    `json:"-"`      // vosk: speaker id in the multi-voice model
 }
 
 var piperVoices = []piperVoice{
-	{"irina", "ru_RU-irina-medium", "Ирина", "female"},
-	{"denis", "ru_RU-denis-medium", "Денис", "male"},
-	{"dmitri", "ru_RU-dmitri-medium", "Дмитрий", "male"},
+	{"irina", "ru_RU-irina-medium", "Ирина", "female", "piper", 0},
+	{"denis", "ru_RU-denis-medium", "Денис", "male", "piper", 0},
+	{"dmitri", "ru_RU-dmitri-medium", "Дмитрий", "male", "piper", 0},
+}
+
+// Vosk TTS (alphacephei, VITS + BERT prosody, Apache-2.0): more natural Russian, 5 voices in one model.
+//   VOSK_DIR (default .tools/vosk): vosk_worker.py + vosk-model-tts-ru-*/ ; python: .tools/voskvenv
+var voskVoices = []piperVoice{
+	{"vosk0", "", "Vosk: женский 1", "female", "vosk", 0},
+	{"vosk1", "", "Vosk: женский 2", "female", "vosk", 1},
+	{"vosk2", "", "Vosk: женский 3", "female", "vosk", 2},
+	{"vosk3", "", "Vosk: мужской 1", "male", "vosk", 3},
+	{"vosk4", "", "Vosk: мужской 2", "male", "vosk", 4},
+}
+
+func voskDir() string {
+	if d := os.Getenv("VOSK_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join(".tools", "vosk")
+}
+
+func voskPython() string { return filepath.Join(filepath.Dir(voskDir()), "voskvenv", "Scripts", "python.exe") }
+
+// voskModel: the newest vosk-model-tts-ru-* folder.
+func voskModel() string {
+	m, _ := filepath.Glob(filepath.Join(voskDir(), "vosk-model-tts-ru-*"))
+	best := ""
+	for _, x := range m {
+		if fileExists(filepath.Join(x, "model.onnx")) && x > best {
+			best = x
+		}
+	}
+	return best
 }
 
 func piperDir() string {
@@ -52,11 +87,14 @@ func piperExe() string {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// installedVoices: the voices whose model files are present.
+// installedVoices: the voices whose model files are present (Vosk first: more natural).
 func installedVoices() []piperVoice {
 	var out []piperVoice
+	if voskModel() != "" && fileExists(voskPython()) && fileExists(filepath.Join(voskDir(), "vosk_worker.py")) {
+		out = append(out, voskVoices...)
+	}
 	if !fileExists(piperExe()) {
-		return nil
+		return out
 	}
 	for _, v := range piperVoices {
 		if fileExists(filepath.Join(piperDir(), "voices", v.File+".onnx")) && fileExists(filepath.Join(piperDir(), "voices", v.File+".onnx.json")) {
@@ -198,6 +236,9 @@ func piperSay(voiceID string, rate float64, text string) ([]byte, error) {
 	if v.ID == "" {
 		return nil, fmt.Errorf("голос %q не установлен на сервере", voiceID)
 	}
+	if v.Engine == "vosk" {
+		return voskSay(v, rate, text)
+	}
 	key := fmt.Sprintf("%s|%.2f", v.ID, rate)
 	if b, ok := ttsCache.get(key + "|" + text); ok {
 		return b, nil
@@ -279,4 +320,125 @@ func (a *API) voiceTTS(w http.ResponseWriter, r *http.Request) {
 	case <-ctx.Done():
 		fail(w, 504, "синтез речи не успел")
 	}
+}
+
+// voskWorker: one python process with the model loaded (all 5 voices, any rate).
+type voskWorker struct {
+	mu  sync.Mutex
+	cmd *exec.Cmd
+	in  io.WriteCloser
+	out *bufio.Reader
+	dir string
+}
+
+var voskW struct {
+	sync.Mutex
+	w       *voskWorker
+	loading bool
+}
+
+func startVosk() (*voskWorker, error) {
+	dir, err := os.MkdirTemp("", "scada-vosk-")
+	if err != nil {
+		return nil, err
+	}
+	script, _ := filepath.Abs(filepath.Join(voskDir(), "vosk_worker.py"))
+	model, _ := filepath.Abs(voskModel())
+	cmd := exec.Command(voskPython(), script, model)
+	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	w := &voskWorker{cmd: cmd, in: in, out: bufio.NewReader(out), dir: dir}
+	line, err := w.read(5 * time.Minute) // the model loads ~2 min on first start
+	if err != nil || line != "ready" {
+		w.close()
+		return nil, fmt.Errorf("vosk не запустился: %v %s", err, line)
+	}
+	return w, nil
+}
+
+func (w *voskWorker) read(timeout time.Duration) (string, error) {
+	type res struct {
+		s   string
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() { s, err := w.out.ReadString('\n'); ch <- res{strings.TrimSpace(s), err} }()
+	select {
+	case r := <-ch:
+		return r.s, r.err
+	case <-time.After(timeout):
+		return "", fmt.Errorf("vosk: нет ответа")
+	}
+}
+
+func (w *voskWorker) close() {
+	_ = w.in.Close()
+	_ = w.cmd.Process.Kill()
+	_, _ = w.cmd.Process.Wait()
+	_ = os.RemoveAll(w.dir)
+}
+
+func voskSay(v piperVoice, rate float64, text string) ([]byte, error) {
+	key := fmt.Sprintf("%s|%.2f|%s", v.ID, rate, text)
+	if b, ok := ttsCache.get(key); ok {
+		return b, nil
+	}
+	// the model loads in the background; meanwhile the browser voice speaks (the request fails fast)
+	voskW.Lock()
+	w := voskW.w
+	if w == nil {
+		if !voskW.loading {
+			voskW.loading = true
+			go func() {
+				nw, err := startVosk()
+				voskW.Lock()
+				voskW.w, voskW.loading = nw, false
+				voskW.Unlock()
+				if err != nil {
+					slog.Warn("vosk tts", "err", err)
+				}
+			}()
+		}
+		voskW.Unlock()
+		return nil, fmt.Errorf("голос Vosk загружается (около 2 минут после запуска SCADA)")
+	}
+	voskW.Unlock()
+	w.mu.Lock()
+	out := filepath.Join(w.dir, fmt.Sprintf("%d.wav", time.Now().UnixNano()))
+	req, _ := json.Marshal(map[string]any{"text": text, "speaker": v.Speaker, "rate": rate, "out": out})
+	_, err := w.in.Write(append(req, '\n'))
+	line := ""
+	if err == nil {
+		line, err = w.read(30 * time.Second)
+	}
+	w.mu.Unlock()
+	if err != nil { // a dead process: restart next time
+		voskW.Lock()
+		if voskW.w == w {
+			voskW.w = nil
+		}
+		voskW.Unlock()
+		w.close()
+		return nil, err
+	}
+	if line != "ok" {
+		return nil, fmt.Errorf("vosk: %s", line)
+	}
+	defer os.Remove(out)
+	b, err := os.ReadFile(out)
+	if err == nil && len([]rune(text)) <= 200 {
+		ttsCache.put(key, b)
+	}
+	return b, err
 }
