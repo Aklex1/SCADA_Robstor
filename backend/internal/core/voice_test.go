@@ -32,6 +32,8 @@ func TestParseVoice(t *testing.T) {
 		{"включи линию", "on", nil, 0, 0}, // no number: nothing (numbered devices need their number)
 		{"открой штору 1", "open", []string{"office.blinds.b1"}, 0, 0},
 		{"что ты умеешь", "help", nil, 0, 0},
+		{"Искра что ты можешь", "help", nil, 0, 0},
+		{"Искра какие команды", "help", nil, 0, 0},
 	}
 	for _, c := range cases {
 		in := ParseVoice(c.text, vn(), append(WakeForms("Искра"), WakeForms("Робин")...))

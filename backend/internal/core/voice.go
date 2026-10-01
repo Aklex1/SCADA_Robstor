@@ -155,7 +155,9 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		case w == "что" && i+1 < len(words) && hasPrefixAny(words[i+1], "включ", "работ", "горит"):
 			in.Action = "query_on"
 			verbIdx = i + 1
-		case hasPrefixAny(w, "помощ", "умееш", "помоги"):
+		case hasPrefixAny(w, "помощ", "умееш", "помоги", "команды", "подскаж"),
+			w == "можешь" && i > 0 && words[i-1] == "ты" && (i < 2 || words[i-2] == "что"), // «что ты можешь»
+			w == "что" && len(words) == 1:
 			in.Action = "help"
 			return in
 		}
