@@ -95,6 +95,24 @@ if (typeof window !== "undefined") {
   ["pointerdown", "keydown", "touchend"].forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
 }
 
+// short «I'm listening» chime: unlike a spoken «Слушаю» it does not cover the start of the command
+function chime() {
+  try {
+    const c = audioCtx();
+    if (!c || c.state !== "running") return;
+    const t = c.currentTime;
+    [[880, 0], [1320, 0.09]].forEach(([f, d]) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d);
+      g.gain.exponentialRampToValueAtTime(0.18, t + d + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.12);
+      o.connect(g).connect(c.destination);
+      o.start(t + d); o.stop(t + d + 0.13);
+    });
+  } catch {}
+}
+
 async function sayServer(text, cfg, gen) {
   const res = await fetch("/api/voice/tts", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
@@ -257,6 +275,9 @@ export default function VoiceAssistant() {
     // changed for QUIET ms is taken at once; its later final copy is ignored (handled set).
     const QUIET = 700;
     const handled = new Set();
+    // a command said in parts («освещение разработчики» … «включи»): the part without a verb waits for the rest
+    const VERB_RE = /(включ|выключ|отключ|зажг|погас|потуш|запуст|откр|закр|подним|опуст|останов|стоп|постав|установ|выстав|сдела|измен|какая|какой|сколько|что|отмен|верни|^\s*да|^\s*нет|помощ|помоги|умееш|можешь|команд|подтвержд|выполня|давай|конечно|не надо|отстав)/i;
+    let carry = "";
     let quietTimer = null;
     // «…? Скажите да или нет»: listen for the answer without the name
     const after = (rep) => (rep?.confirm ? wake(15000) : sleep());
@@ -272,8 +293,14 @@ export default function VoiceAssistant() {
       if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); sleep(600); return; }
       if (isSpeaking()) return; // the assistant hears itself — only «стоп» counts while it talks
       setPanel(true);
-      if (cmd.trim()) { send(cmd).then(after, () => sleep()); }
-      else { setAnswer({ ok: true, say: "Слушаю" }); speak("Слушаю", cfgRef.current); wake(); }
+      if (named) carry = ""; // a new command starts with the name
+      const full = (carry + " " + cmd).trim();
+      if (!full) { setAnswer({ ok: true, say: "Слушаю…" }); chime(); wake(); return; }
+      if (!VERB_RE.test(full) && full.split(/\s+/).length < 8) { // no action yet: wait for «включи»
+        carry = full; setHeard(full + " …"); wake(); return;
+      }
+      carry = "";
+      send(full).then(after, () => sleep());
     };
     r.onresult = (e) => {
       const idx = e.results.length - 1;
