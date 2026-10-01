@@ -199,6 +199,7 @@ export default function VoiceAssistant() {
       const r = await api("/api/voice/command", { method: "POST", body: { text: t } });
       setAnswer(r);
       speak(r.say, cfgRef.current, { queue: query });
+      return r;
     } catch (e) {
       const msg = friendly(e);
       setAnswer({ ok: false, say: msg });
@@ -213,22 +214,44 @@ export default function VoiceAssistant() {
     r.lang = "ru-RU";
     r.interimResults = true;
     r.continuous = continuous;
+    // Speed: Chrome marks a phrase final only ~1–1.5 s after you stop talking. A phrase that has not
+    // changed for QUIET ms is taken at once; its later final copy is ignored (handled set).
+    const QUIET = 700;
+    const handled = new Set();
+    let quietTimer = null;
+    // «…? Скажите да или нет»: listen for the answer without the name
+    const after = (rep) => (rep?.confirm ? wake(15000) : sleep());
+    const act = (idx, text) => {
+      if (handled.has(idx)) return;
+      handled.add(idx);
+      clearTimeout(quietTimer);
+      if (!continuous) { send(text).then(after, () => sleep()); return; }
+      const named = wakeRe.test(text);
+      const followUp = !named && Date.now() < awakeUntil.current;
+      if (!named && !followUp) return;
+      const cmd = named ? text.replace(wakeRe, "") : text;
+      if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); sleep(600); return; }
+      if (isSpeaking()) return; // the assistant hears itself — only «стоп» counts while it talks
+      setPanel(true);
+      if (cmd.trim()) { send(cmd).then(after, () => sleep()); }
+      else { setAnswer({ ok: true, say: "Слушаю" }); speak("Слушаю", cfgRef.current); wake(); }
+    };
     r.onresult = (e) => {
-      const res = e.results[e.results.length - 1];
+      const idx = e.results.length - 1;
+      const res = e.results[idx];
       const text = res[0].transcript;
+      if (handled.has(idx)) return;
       const named = wakeRe.test(text);
       const followUp = continuous && !named && Date.now() < awakeUntil.current; // command right after «Искра»
-      if (!continuous || named || followUp) setHeard(text);
-      if (continuous && named && !awake) wake(); // the name heard (even mid-phrase): show the indicator at once
-      if (!res.isFinal) return;
-      if (!continuous) { send(text).finally(() => sleep()); return; }
-      if (named || followUp) {
-        const cmd = named ? text.replace(wakeRe, "") : text;
-        if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); sleep(600); return; }
-        setPanel(true);
-        if (cmd.trim()) { send(cmd).finally(() => sleep()); }
-        else { setAnswer({ ok: true, say: "Слушаю" }); speak("Слушаю", cfgRef.current); wake(); }
-      }
+      if (continuous && !named && !followUp) return;
+      if (continuous && isSpeaking() && !(named && STOP_RE.test(text.replace(wakeRe, "")))) return; // own voice
+      setHeard(text);
+      if (continuous && named) wake(); // the name heard (even mid-phrase): show the indicator at once
+      clearTimeout(quietTimer);
+      if (res.isFinal) { act(idx, text); return; }
+      // a wake word alone may be followed by the command after a pause — wait for the final there
+      if (continuous && named && !text.replace(wakeRe, "").trim()) return;
+      quietTimer = setTimeout(() => act(idx, text), QUIET);
     };
     r.onend = () => {
       setListening(false);

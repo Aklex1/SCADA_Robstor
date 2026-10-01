@@ -64,6 +64,13 @@ func gw(cfg voiceSettings, female, male string) string {
 func (a *API) voiceGet(w http.ResponseWriter, r *http.Request) {
 	sc := a.scopeOf(r)
 	cfg := a.voiceCfg(r.Context())
+	if cfg.Enabled && cfg.TTS == "server" && cfg.SVoice != "" { // load the voice and the usual phrases before the first command
+		go func() {
+			for _, t := range []string{"Слушаю", "Одну секунду, сверяю данные", "Одну секунду, собираю сводку"} {
+				_, _ = piperSay(cfg.SVoice, cfg.Rate, t)
+			}
+		}()
+	}
 	writeJSON(w, 200, map[string]any{"enabled": cfg.Enabled, "allowed": cfg.Enabled && sc.user.Voice && sc.user.Role != auth.Viewer,
 		"user_voice": sc.user.Voice, "name": cfg.Name, "gender": cfg.Gender, "voice": cfg.Voice, "rate": cfg.Rate,
 		"tts": map[bool]string{true: "server", false: "browser"}[cfg.TTS == "server" && cfg.SVoice != ""], "svoice": cfg.SVoice,
@@ -112,6 +119,8 @@ type voiceReply struct {
 	Say    string           `json:"say"`
 	Intent core.VoiceIntent `json:"intent"`
 	Done   []string         `json:"done,omitempty"`
+	// Confirm: the assistant asked «да или нет?» — the client listens for the answer without the name
+	Confirm bool `json:"confirm,omitempty"`
 }
 
 func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +186,21 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			"«поставь приток на семьдесят процентов», «какая температура в ресторане», «что включено на кухне», «какая температура на улице». Если "+gw(cfg, "ошиблась", "ошибся")+" — скажите «отмени последнюю команду»."
 	case in.Action == "unknown":
 		rep.Say = "Команда не распозналась, повторите, пожалуйста."
+	case in.Action == "undo":
+		voicePending.take(actor(r).User)
+		rep = a.voiceUndoLast(r, sc, cfg, name)
+	case in.Action == "yes":
+		if pend, ok := voicePending.take(actor(r).User); ok {
+			rep = a.voiceExecute(r, sc, cfg, pend, name)
+		} else {
+			rep.Say = "Подтверждать нечего — скажите команду ещё раз."
+		}
+	case in.Action == "no":
+		if _, ok := voicePending.take(actor(r).User); ok {
+			rep.OK, rep.Say = true, "Хорошо, ничего не делаю."
+		} else {
+			rep.OK, rep.Say = true, "Хорошо."
+		}
 	case len(in.Ambiguous) > 0:
 		var names []string
 		for i, id := range in.Ambiguous {
@@ -234,9 +258,26 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		default:
 			rep.OK, rep.Say = true, fmt.Sprintf("Включено %d: %s и другие.", len(on), strings.Join(on[:8], ", "))
 		}
-	case in.Action == "undo":
-		rep = a.voiceUndoLast(r, sc, cfg, name)
+	case len(in.Targets) > massConfirm && controlAction[in.Action]:
+		// mass command: ask first, execute on «да» (within 30 s)
+		voicePending.put(actor(r).User, in)
+		var names []string
+		for i, id := range in.Targets {
+			if i == 3 {
+				break
+			}
+			names = append(names, name(id))
+		}
+		verb := map[string]string{"on": "Включить", "off": "Выключить", "open": "Открыть", "close": "Закрыть", "stop": "Остановить",
+			"set_speed": fmt.Sprintf("Поставить скорость %.0f%% на", in.Value), "set_temperature": fmt.Sprintf("Поставить %.0f градусов на", in.Value)}[in.Action]
+		where := ""
+		if in.Location != "" && p.Locations[in.Location] != nil {
+			where = " в локации «" + p.Locations[in.Location].Name + "»"
+		}
+		rep.OK, rep.Confirm = true, true
+		rep.Say = fmt.Sprintf("%s %d %s%s: %s и другие? Скажите «да» или «нет».", verb, len(in.Targets), devicesWord(len(in.Targets)), where, strings.Join(names, ", "))
 	default:
+		voicePending.take(actor(r).User)
 		rep = a.voiceExecute(r, sc, cfg, in, name)
 	}
 	if rep.Say != "" {
@@ -643,4 +684,49 @@ func (a *API) voiceUndoLast(r *http.Request, sc scope, cfg voiceSettings, name f
 	}
 	rep.Done = done
 	return rep
+}
+
+// Mass commands (more than massConfirm devices) wait for «да» — one wrong phrase must not switch
+// off a whole floor. The pending command lives 30 s per user.
+const massConfirm = 5
+
+var controlAction = map[string]bool{"on": true, "off": true, "open": true, "close": true, "stop": true, "set_speed": true, "set_temperature": true}
+
+type pendingVoice struct {
+	at time.Time
+	in core.VoiceIntent
+}
+
+type pendingStore struct {
+	sync.Mutex
+	m map[string]pendingVoice
+}
+
+var voicePending = &pendingStore{m: map[string]pendingVoice{}}
+
+func (p *pendingStore) put(user string, in core.VoiceIntent) {
+	p.Lock()
+	p.m[user] = pendingVoice{time.Now(), in}
+	p.Unlock()
+}
+
+func (p *pendingStore) take(user string) (core.VoiceIntent, bool) {
+	p.Lock()
+	defer p.Unlock()
+	x, ok := p.m[user]
+	delete(p.m, user)
+	return x.in, ok && time.Since(x.at) < 30*time.Second
+}
+
+// devicesWord: «прибор / прибора / приборов» for n.
+func devicesWord(n int) string {
+	switch {
+	case n%100 >= 11 && n%100 <= 14:
+		return "приборов"
+	case n%10 == 1:
+		return "прибор"
+	case n%10 >= 2 && n%10 <= 4:
+		return "прибора"
+	}
+	return "приборов"
 }

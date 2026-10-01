@@ -38,7 +38,7 @@ func WakeForms(name string) []string {
 }
 
 type VoiceIntent struct {
-	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | undo | unknown
+	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | undo | yes | no | unknown
 	Value     float64  `json:"value,omitempty"`
 	Targets   []string `json:"targets,omitempty"`   // node ids
 	Ambiguous []string `json:"ambiguous,omitempty"` // node ids when the name is not unique
@@ -127,6 +127,17 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	if len(words) == 0 {
 		in.Action = "help"
 		return in
+	}
+	// answer to «Выключить 23 прибора? Скажите да или нет»
+	if len(words) <= 3 {
+		switch {
+		case words[0] == "да" || hasPrefixAny(words[0], "подтвержд", "выполня") || t == "давай" || t == "конечно":
+			in.Action = "yes"
+			return in
+		case words[0] == "нет" || t == "не надо" || t == "не нужно" || hasPrefixAny(words[0], "отстав"):
+			in.Action = "no"
+			return in
+		}
 	}
 	// «отмени последнюю команду», «верни как было», «отмена»: undo the previous voice command
 	if j := " " + t + " "; hasPrefixAny(words[0], "отмен") || strings.Contains(j, " отмени ") || strings.Contains(j, " верни как было") ||

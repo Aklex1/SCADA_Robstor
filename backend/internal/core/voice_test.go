@@ -39,6 +39,10 @@ func TestParseVoice(t *testing.T) {
 		{"Искра отмени последнюю команду", "undo", nil, 0, 0},
 		{"верни как было", "undo", nil, 0, 0},
 		{"отмена", "undo", nil, 0, 0},
+		{"Искра да", "yes", nil, 0, 0},
+		{"да выполняй", "yes", nil, 0, 0},
+		{"нет", "no", nil, 0, 0},
+		{"не надо", "no", nil, 0, 0},
 	}
 	for _, c := range cases {
 		in := ParseVoice(c.text, vn(), append(WakeForms("Искра"), WakeForms("Робин")...))

@@ -60,54 +60,52 @@ function VoiceCard() {
   const preview = () => speak("Здравствуйте! Я " + v.name + ". Скажите, например: " + v.name + ", включи свет в переговорной.",
     { ...v, tts: v.tts_choice === "server" && v.svoice ? "server" : "browser" });
   return (
-    <section className="card" style={{ display: "grid", gap: 12, maxWidth: 760, marginBottom: 18 }}>
+    <section className="card vcard" style={{ maxWidth: 760, marginBottom: 18 }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2>Голосовой помощник «{v.name}»</h2>
-        <input type="checkbox" className="toggle" checked={v.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
+        <label className="row" style={{ gap: 8, fontSize: 13 }}>
+          <span className="muted">{v.enabled ? "включён" : "выключен"}</span>
+          <input type="checkbox" className="toggle" checked={v.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
+        </label>
       </div>
-      <div className="form-grid">
-        <label>Имя помощника (на него он откликается)
+      <div className="vcard-grid">
+        <label>Имя (на него откликается)
           <input key={v.name} defaultValue={v.name} onBlur={(e) => e.target.value.trim() !== v.name && save({ name: e.target.value.trim() })} /></label>
-        <label>Голос
+        <label>Род голоса
           <select value={v.gender} onChange={(e) => save({ gender: e.target.value, voice: "", svoice: "" })}>
             <option value="female">женский</option><option value="male">мужской</option>
           </select></label>
         <label>Синтез речи
           <select value={v.tts_choice} onChange={(e) => save({ tts: e.target.value })}>
-            <option value="browser">голоса браузера (бесплатно, качество зависит от устройства)</option>
-            <option value="server">голоса сервера SCADA — естественные, одинаковые на всех устройствах</option>
+            <option value="server">Сервер SCADA</option>
+            <option value="browser">Браузер устройства</option>
           </select></label>
-        {v.tts_choice === "server" && (
-          <label>Голос сервера
+        {v.tts_choice === "server" ? (
+          <label>Голос
             <select value={v.svoice} onChange={(e) => save({ svoice: e.target.value })}>
-              {!sv.length && <option value="">нет установленных голосов этого рода</option>}
+              {!sv.length && <option value="">нет голосов этого рода</option>}
               {sv.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select></label>
+        ) : (
+          <label>Голос
+            <select value={v.voice} onChange={(e) => save({ voice: e.target.value })}>
+              <option value="">лучший доступный</option>
+              {list.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+            </select></label>
         )}
-        {v.tts_choice !== "server" && <label>Конкретный голос (из этого браузера)
-          <select value={v.voice} onChange={(e) => save({ voice: e.target.value })}>
-            <option value="">лучший доступный ({v.gender === "male" ? "мужской" : "женский"})</option>
-            {list.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
-          </select></label>}
-        <label>Скорость речи: {Number(v.rate || 1).toFixed(2)}
+      </div>
+      <div className="vcard-play">
+        <label>Скорость речи <b>{Number(v.rate || 1).toFixed(2)}</b>
           <input type="range" min="0.7" max="1.3" step="0.05" value={v.rate || 1} onChange={(e) => setV({ ...v, rate: Number(e.target.value) })}
             onMouseUp={() => save({})} onTouchEnd={() => save({})} /></label>
+        <button className="primary" onClick={preview}>▶ Прослушать</button>
       </div>
-      <div className="row" style={{ gap: 8 }}>
-        <button onClick={preview}>▶ Прослушать</button>
-        <span className="muted" style={{ fontSize: 12 }}>
-          {voices.length ? "Русских голосов в этом браузере: " + voices.length + " (женских " + female.length + ", мужских " + male.length + ")." : "Браузер не дал список голосов."}
-        </span>
-      </div>
-      <div className="hint" style={{ marginTop: 0 }}>
-        <b>Голоса сервера</b> — нейросетевой синтез Piper прямо на ПК SCADA: бесплатно, без интернета, звучит одинаково на ПК, планшетах и телефонах
-        (женский «Ирина», мужские «Денис», «Дмитрий»). Если сервер не ответил, говорит голос браузера.<br />
-        Голоса браузера берутся из системы каждого устройства: в Edge — естественные «Svetlana», «Dariya», «Dmitry» (Online, Natural),
-        в Chrome — «Google русский», в Windows — «Irina», «Pavel». Если выбранного голоса на устройстве нет, берётся лучший голос нужного рода.
-        Голосовое управление получают пользователи с галочкой «голосовое управление» в «Пользователи»; команды выполняются с их правами и пишутся в журнал.
-        Микрофон работает только по защищённому адресу <b>https://&lt;адрес&gt;:8443</b> (на самом ПК SCADA — http://localhost:8090).
-        Кнопка «Сводка 24 часа» видна администраторам системы всегда.
-      </div>
+      <ul className="vcard-notes">
+        <li><b>Сервер SCADA</b> — нейроголоса Piper прямо на ПК SCADA: бесплатно, без интернета, одинаково на всех устройствах (Ирина; Денис, Дмитрий).</li>
+        <li><b>Браузер устройства</b> — голоса системы: лучше всего в Edge (Svetlana, Dariya). {voices.length ? `В этом браузере русских голосов: ${voices.length}.` : ""}</li>
+        <li>Доступ — галочка «голосовое управление» у пользователя; команды выполняются с его правами и пишутся в журнал. Команды больше чем на 5 приборов — только после «да».</li>
+        <li>Микрофон — только по адресу <b>https://&lt;адрес&gt;:8443</b> (на ПК SCADA — http://localhost:8090).</li>
+      </ul>
     </section>
   );
 }
