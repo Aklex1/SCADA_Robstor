@@ -27,6 +27,7 @@ function reducer(s, a) {
     case "prefs": return { ...s, user: { ...s.user, prefs: a.prefs } };
     case "logout": return { ...initial };
     case "security": return { ...s, security: a.data };
+    case "voice": return { ...s, voice: a.data };
     case "plant": {
       const nodes = {};
       for (const f of a.plant.floors)
@@ -78,6 +79,7 @@ export function StoreProvider({ children }) {
     const [me, security] = await Promise.all([api("/api/me"), api("/api/security").catch(() => null)]);
     dispatch({ type: "security", data: security });
     if (me.must_change_pw) { dispatch({ type: "user", user: me }); return; } // only the password form until changed
+    api("/api/voice").then((v) => dispatch({ type: "voice", data: v })).catch(() => {});
     const [user, plant, alarms, journal, automations, autoTypes] = await Promise.all([
       api("/api/me"), api("/api/plant"), api("/api/alarms"), api("/api/journal?limit=100"),
       api("/api/automations"), api("/api/automation-types"),

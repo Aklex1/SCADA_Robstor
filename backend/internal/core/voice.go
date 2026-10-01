@@ -1,0 +1,349 @@
+package core
+
+import (
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"scada/internal/config"
+)
+
+// Voice assistant «Робин»: parsing of Russian phrases into commands. The browser does speech-to-text
+// (Web Speech API) and speaks the answer; SCADA understands the text, checks rights and executes.
+
+const VoiceName = "Робин"
+
+type VoiceIntent struct {
+	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | unknown
+	Value     float64  `json:"value,omitempty"`
+	Targets   []string `json:"targets,omitempty"`   // node ids
+	Ambiguous []string `json:"ambiguous,omitempty"` // node ids when the name is not unique
+	Location  string   `json:"location,omitempty"`
+	All       bool     `json:"all,omitempty"`
+	Text      string   `json:"text"` // normalized phrase
+}
+
+// VoiceNode: what the parser may address (already filtered by the user's rights/visibility).
+type VoiceNode struct {
+	ID, Name, Alias, Zone, Location, LocationName, Kind, System string
+	Unit                                                        string
+}
+
+var (
+	punctRe = regexp.MustCompile(`[^\p{L}\p{N}\s.,]+`)
+	spaceRe = regexp.MustCompile(`\s+`)
+	numRe   = regexp.MustCompile(`^\d+([.,]\d+)?$`)
+)
+
+func normPhrase(s string) string {
+	s = strings.ToLower(strings.ReplaceAll(s, "ё", "е"))
+	s = punctRe.ReplaceAllString(s, " ")
+	s = strings.NewReplacer(",", " ", "%", " процентов ").Replace(s)
+	s = spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
+	// the wake word
+	for _, w := range []string{"робин", "робина", "робину"} {
+		s = strings.TrimSpace(strings.TrimPrefix(s, w+" "))
+		if s == w {
+			s = ""
+		}
+	}
+	return s
+}
+
+// stem: a crude Russian stem — enough to match «переговорной» with «переговорная», «лампу» with «лампа».
+func stem(w string) string {
+	r := []rune(w)
+	if numRe.MatchString(w) {
+		return strings.Replace(w, ",", ".", 1)
+	}
+	switch {
+	case len(r) >= 7:
+		return string(r[:len(r)-2])
+	case len(r) >= 5:
+		return string(r[:len(r)-1])
+	}
+	return w
+}
+
+func stems(s string) []string {
+	var out []string
+	for _, w := range strings.Fields(normPhrase(s)) {
+		out = append(out, stem(w))
+	}
+	return out
+}
+
+func hasPrefixAny(w string, pre ...string) bool {
+	for _, p := range pre {
+		if strings.HasPrefix(w, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// words that are never part of a device name
+var voiceStop = map[string]bool{"в": true, "во": true, "на": true, "и": true, "у": true, "с": true, "пожалуйста": true, "мне": true, "все": true,
+	"весь": true, "всю": true, "всех": true, "всё": true, "это": true, "там": true, "тут": true, "здесь": true, "давай": true, "можешь": true,
+	"процентов": true, "процента": true, "процент": true, "градусов": true, "градуса": true, "градус": true, "скорость": true, "скорости": true,
+	"температуру": true, "температура": true, "уставку": true, "режим": true, "сейчас": true, "пж": true, "плиз": true}
+
+func ParseVoice(text string, nodes []VoiceNode) VoiceIntent {
+	t := normPhrase(text)
+	in := VoiceIntent{Action: "unknown", Text: t}
+	words := strings.Fields(t)
+	if len(words) == 0 {
+		in.Action = "help"
+		return in
+	}
+	// number in the phrase (speed %, temperature)
+	num, hasNum := 0.0, false
+	for _, w := range words {
+		if numRe.MatchString(w) {
+			num, _ = strconv.ParseFloat(strings.Replace(w, ",", ".", 1), 64)
+			hasNum = true
+		}
+	}
+	// action by the verb
+	verbIdx := -1
+	for i, w := range words {
+		a := ""
+		switch {
+		case hasPrefixAny(w, "включ", "зажг", "запуст"):
+			a = "on"
+		case hasPrefixAny(w, "выключ", "отключ", "погас", "потуш"):
+			a = "off"
+		case hasPrefixAny(w, "откр", "подним"):
+			a = "open"
+		case hasPrefixAny(w, "закр", "опуст"):
+			a = "close"
+		case hasPrefixAny(w, "останов", "стоп"):
+			a = "stop"
+		case hasPrefixAny(w, "постав", "сдела", "установ", "выстав", "измен"):
+			a = "set"
+		case w == "какая" || w == "какой" || w == "сколько":
+			a = "query"
+		case w == "что" && i+1 < len(words) && hasPrefixAny(words[i+1], "включ", "работ", "горит"):
+			in.Action = "query_on"
+			verbIdx = i + 1
+		case hasPrefixAny(w, "помощ", "умееш", "помоги"):
+			in.Action = "help"
+			return in
+		}
+		if a != "" && verbIdx < 0 {
+			in.Action, verbIdx = a, i
+		}
+	}
+	joined := " " + t + " "
+	switch in.Action {
+	case "set":
+		switch {
+		case hasNum && (strings.Contains(joined, "градус") || strings.Contains(joined, "температур") || strings.Contains(joined, "уставк")):
+			in.Action, in.Value = "set_temperature", num
+		case hasNum:
+			in.Action, in.Value = "set_speed", num
+		default:
+			in.Action = "unknown"
+		}
+	case "query":
+		if strings.Contains(joined, "температур") || strings.Contains(joined, "градус") {
+			in.Action = "query_temp"
+		} else {
+			in.Action = "unknown"
+		}
+	}
+	if in.Action == "unknown" {
+		return in
+	}
+	in.All = strings.Contains(joined, " весь ") || strings.Contains(joined, " все ") || strings.Contains(joined, " всё ") || strings.Contains(joined, " всю ")
+
+	// location mentioned?
+	locStems := map[string]string{} // stem -> location id
+	locNames := map[string]string{}
+	for _, n := range nodes {
+		locNames[n.Location] = n.LocationName
+		for _, s := range stems(n.LocationName) {
+			if len([]rune(s)) >= 3 {
+				locStems[s] = n.Location
+			}
+		}
+	}
+	var rest []string
+	for i, w := range words {
+		if i == verbIdx || voiceStop[w] {
+			continue
+		}
+		s := stem(w)
+		if in.Location == "" {
+			if id := matchLoc(s, locStems); id != "" {
+				in.Location = id
+				continue
+			}
+		}
+		rest = append(rest, s)
+	}
+	// "свет / освещение / лампы" = lighting
+	lightWord := false
+	var target []string
+	for _, s := range rest {
+		if hasPrefixAny(s, "свет", "освещ", "ламп", "люстр") {
+			lightWord = true
+			continue
+		}
+		if numRe.MatchString(s) && (in.Action == "set_speed" || in.Action == "set_temperature") {
+			continue
+		}
+		target = append(target, s)
+	}
+	pool := nodes
+	if in.Location != "" {
+		pool = nil
+		for _, n := range nodes {
+			if n.Location == in.Location {
+				pool = append(pool, n)
+			}
+		}
+	}
+	switch in.Action {
+	case "query_on":
+		for _, n := range pool {
+			in.Targets = append(in.Targets, n.ID)
+		}
+		return in
+	case "query_temp":
+		for _, n := range pool {
+			if n.Kind == "sensor" && (n.Unit == "°C" || n.Unit == "") && (len(target) == 0 || matchScore(target, n) > 0) {
+				in.Targets = append(in.Targets, n.ID)
+			}
+		}
+		return in
+	}
+	// "весь свет (в офисе)" / "свет в офисе" without a name
+	if lightWord && (in.All || len(target) == 0) {
+		for _, n := range pool {
+			if n.System == "lighting" && n.Kind != "sensor" {
+				in.Targets = append(in.Targets, n.ID)
+			}
+		}
+		in.All = true
+		return in
+	}
+	// best match by name
+	best, cands := 0, []VoiceNode{}
+	for _, n := range pool {
+		if n.Kind == "sensor" || n.Kind == "power" {
+			continue
+		}
+		sc := matchScore(target, n)
+		if lightWord && n.System == "lighting" {
+			sc++
+		}
+		switch {
+		case sc > best:
+			best, cands = sc, []VoiceNode{n}
+		case sc == best && sc > 0:
+			cands = append(cands, n)
+		}
+	}
+	if best == 0 || (lightWord && best == 1 && len(target) > 0) {
+		return in // nothing named matched
+	}
+	sort.Slice(cands, func(i, j int) bool { return cands[i].Name < cands[j].Name })
+	ids := make([]string, len(cands))
+	for i, c := range cands {
+		ids[i] = c.ID
+	}
+	if len(cands) == 1 || in.All {
+		in.Targets = ids
+	} else {
+		in.Ambiguous = ids
+	}
+	return in
+}
+
+// matchLoc: a phrase word that is a form of a location name («в ресторане» -> «Ресторан»).
+func matchLoc(s string, locStems map[string]string) string {
+	if id, ok := locStems[s]; ok {
+		return id
+	}
+	if len([]rune(s)) < 4 {
+		return ""
+	}
+	for ls, id := range locStems {
+		if len([]rune(ls)) >= 4 && (strings.HasPrefix(s, ls) || strings.HasPrefix(ls, s)) {
+			return id
+		}
+	}
+	return ""
+}
+
+// matchScore: how many words of the phrase are found in the device name/alias/zone;
+// numbers must match exactly («линия 1» is not «линия 10»).
+func matchScore(target []string, n VoiceNode) int {
+	name := map[string]bool{}
+	nums := map[string]bool{}
+	for _, src := range []string{n.Name, n.Alias, n.Zone} {
+		for _, s := range stems(src) {
+			if numRe.MatchString(s) {
+				nums[s] = true
+			} else {
+				name[s] = true
+			}
+		}
+	}
+	score := 0
+	for _, t := range target {
+		if numRe.MatchString(t) {
+			if !nums[t] {
+				return 0
+			}
+			score += 2
+			continue
+		}
+		if name[t] {
+			score++
+			continue
+		}
+		for s := range name { // a longer/shorter form of the same word
+			if len([]rune(s)) >= 4 && len([]rune(t)) >= 4 && (strings.HasPrefix(s, t) || strings.HasPrefix(t, s)) {
+				score++
+				break
+			}
+		}
+	}
+	if len(nums) > 0 && score > 0 { // a numbered device needs its number
+		has := false
+		for _, t := range target {
+			if nums[t] {
+				has = true
+			}
+		}
+		if !has {
+			return 0
+		}
+	}
+	return score
+}
+
+// VoiceNodes: what a user may address (visible locations, not hidden).
+func VoiceNodes(p *config.Plant, visible func(loc string) bool, alias func(id string) string) []VoiceNode {
+	var out []VoiceNode
+	for _, f := range p.Floors {
+		for _, l := range f.Locations {
+			if !visible(l.ID) {
+				continue
+			}
+			for _, s := range l.Segments {
+				for _, n := range s.Nodes {
+					if n.Hidden {
+						continue
+					}
+					out = append(out, VoiceNode{ID: n.FullID, Name: n.Name, Alias: alias(n.FullID), Zone: n.Zone, Location: l.ID,
+						LocationName: l.Name, Kind: n.Kind, System: s.System, Unit: n.Unit})
+				}
+			}
+		}
+	}
+	return out
+}

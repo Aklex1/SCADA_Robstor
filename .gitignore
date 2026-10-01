@@ -8,3 +8,4 @@ dist/
 secret.key
 backups/
 logs/
+tls/

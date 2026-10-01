@@ -34,6 +34,31 @@ function SecurityCard() {
   );
 }
 
+function VoiceCard() {
+  const { toast, dispatch } = useStore();
+  const [v, setV] = useState(null);
+  useEffect(() => { api("/api/voice").then(setV).catch(() => {}); }, []);
+  if (!v) return null;
+  const save = async (enabled) => {
+    try { await api("/api/voice", { method: "PUT", body: { enabled } }); const n = await api("/api/voice"); setV(n); dispatch({ type: "voice", data: n }); toast(enabled ? "Робин включён" : "Робин выключен"); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  return (
+    <section className="card" style={{ display: "grid", gap: 12, maxWidth: 760, marginBottom: 18 }}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h2>Голосовой помощник «Робин»</h2>
+        <input type="checkbox" className="toggle" checked={v.enabled} onChange={(e) => save(e.target.checked)} />
+      </div>
+      <div className="hint" style={{ marginTop: 0 }}>
+        Голосовое управление приборами для пользователей, которым оно включено в «Пользователи» (отдельная галочка у каждого).
+        Команды выполняются с правами пользователя: только его локации и системы, только приборы в режиме «Ручной», всё — в журнал (источник «голос»).
+        Распознавание речи — в браузере (Chrome/Edge/Яндекс; используется онлайн-сервис браузера), поэтому SCADA нужно открывать по защищённому адресу
+        <b> https://&lt;адрес&gt;:8443</b> (браузер один раз предупредит о сертификате).
+      </div>
+    </section>
+  );
+}
+
 export default function SettingsPage() {
   const { plant, toast } = useStore();
   const [d, setD] = useState(null);
@@ -70,6 +95,7 @@ export default function SettingsPage() {
       <div className="page-head"><div><h1>Настройки</h1><div className="subtitle">Безопасность входа, Telegram-бот: управление приборами и аварийные уведомления</div></div></div>
 
       <SecurityCard />
+      <VoiceCard />
 
       <section className="card" style={{ display: "grid", gap: 12, maxWidth: 760, marginBottom: 18 }}>
         <h2>Telegram-бот</h2>

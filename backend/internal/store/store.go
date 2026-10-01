@@ -454,6 +454,7 @@ type User struct {
 	Locations   []string   `json:"locations"`      // scope for location_admin / user / viewer / tablet
 	Systems     []string   `json:"systems"`        // control rights by system inside the locations; empty = all
 	MustChange  bool       `json:"must_change_pw"` // password set by an admin: change it on the next login
+	Voice       bool       `json:"voice"`          // voice assistant allowed for this user
 	Failed      int        `json:"failed_logins"`
 	LockedUntil *time.Time `json:"locked_until"`
 	Prefs       UserPrefs  `json:"prefs"`
@@ -477,13 +478,13 @@ type UserPrefs struct {
 }
 
 const userCols = `id, username, full_name, role, active, created_at, last_login, created_by, password_set_by, password_set_at, locations, prefs, password_hash,
-	systems, must_change_pw, failed_logins, locked_until`
+	systems, must_change_pw, failed_logins, locked_until, voice`
 
 func scanUser(r pgx.CollectableRow) (User, error) {
 	var u User
 	var prefs []byte
 	err := r.Scan(&u.ID, &u.Username, &u.FullName, &u.Role, &u.Active, &u.CreatedAt, &u.LastLogin, &u.CreatedBy, &u.PwSetBy, &u.PwSetAt, &u.Locations, &prefs, &u.Hash,
-		&u.Systems, &u.MustChange, &u.Failed, &u.LockedUntil)
+		&u.Systems, &u.MustChange, &u.Failed, &u.LockedUntil, &u.Voice)
 	if err == nil {
 		_ = json.Unmarshal(prefs, &u.Prefs)
 	}
@@ -538,9 +539,9 @@ func (s *Store) CreateUser(ctx context.Context, u User) (User, error) {
 	if u.Systems == nil {
 		u.Systems = []string{}
 	}
-	rows, err := s.DB.Query(ctx, `INSERT INTO users (username, full_name, password_hash, role, active, created_by, password_set_by, password_set_at, locations, systems, must_change_pw)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10) RETURNING `+userCols,
-		u.Username, u.FullName, u.Hash, u.Role, u.Active, u.CreatedBy, u.PwSetBy, u.Locations, u.Systems, u.MustChange)
+	rows, err := s.DB.Query(ctx, `INSERT INTO users (username, full_name, password_hash, role, active, created_by, password_set_by, password_set_at, locations, systems, must_change_pw, voice)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10,$11) RETURNING `+userCols,
+		u.Username, u.FullName, u.Hash, u.Role, u.Active, u.CreatedBy, u.PwSetBy, u.Locations, u.Systems, u.MustChange, u.Voice)
 	if err != nil {
 		return User{}, err
 	}
@@ -559,9 +560,9 @@ func (s *Store) UpdateUser(ctx context.Context, u User) (User, error) {
 		password_set_by = CASE WHEN $5 = '' THEN password_set_by ELSE $6 END,
 		password_set_at = CASE WHEN $5 = '' THEN password_set_at ELSE now() END,
 		must_change_pw  = CASE WHEN $5 = '' THEN must_change_pw ELSE $9 END,
-		locations = $7, systems = $8
+		locations = $7, systems = $8, voice = $10
 		WHERE id=$1 RETURNING `+userCols,
-		u.ID, u.FullName, u.Role, u.Active, u.Hash, u.PwSetBy, u.Locations, u.Systems, u.MustChange)
+		u.ID, u.FullName, u.Role, u.Active, u.Hash, u.PwSetBy, u.Locations, u.Systems, u.MustChange, u.Voice)
 	if err != nil {
 		return User{}, err
 	}

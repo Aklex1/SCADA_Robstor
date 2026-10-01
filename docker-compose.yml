@@ -23,6 +23,7 @@ services:
       db: { condition: service_healthy }
     ports:
       - "8090:8090"
+      - "8443:8443"   # HTTPS (self-signed) — needed for the voice assistant microphone
     environment:
       DATABASE_URL: postgres://scada:${DB_PASSWORD:-change-me}@db:5432/scada?sslmode=disable
       TZ: Asia/Krasnoyarsk
@@ -32,6 +33,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       SECRET_KEY_FILE: /app/data/secret.key   # encryption key of controller credentials (created on first start)
+      TLS_DIR: /app/data/tls                  # self-signed HTTPS certificate (re-created when the host IPs change)
       BACKUP_DIR: /app/data/backups           # daily pg_dump + secret.key, 14 days (BACKUP_DIR: "off" to disable)
       # SCADA_SECRET_KEY: <64 hex chars>      # alternative to the key file
     volumes:

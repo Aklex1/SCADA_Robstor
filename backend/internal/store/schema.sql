@@ -27,6 +27,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by TEXT NOT NULL DEFAULT '';
 -- login security + per-system rights (empty = all systems of the allowed locations)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS systems TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_pw BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS voice BOOLEAN NOT NULL DEFAULT FALSE; -- voice assistant «Робин» allowed
 ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins INT NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
 

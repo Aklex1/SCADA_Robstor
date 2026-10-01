@@ -1,0 +1,55 @@
+package core
+
+import "testing"
+
+func vn() []VoiceNode {
+	return []VoiceNode{
+		{ID: "office.light.l1", Name: "Линия 1", Location: "office", LocationName: "Офис", Kind: "light", System: "lighting"},
+		{ID: "office.light.l10", Name: "Линия 10", Location: "office", LocationName: "Офис", Kind: "light", System: "lighting"},
+		{ID: "office.light.zerkalo", Name: "Зеркало", Location: "office", LocationName: "Офис", Kind: "light", System: "lighting"},
+		{ID: "office.devs.d13", Name: "Икром", Alias: "Мой свет", Location: "office", LocationName: "Офис", Kind: "light", System: "lighting"},
+		{ID: "restoran.light.peregovornaia", Name: "Переговорная", Location: "restoran", LocationName: "Ресторан", Kind: "light", System: "lighting"},
+		{ID: "kitchen.vent.inlet", Name: "Приток", Location: "kitchen", LocationName: "Кухня", Kind: "fan", System: "ventilation"},
+		{ID: "restoran.heating.scene_t", Name: "Температура", Zone: "Сцена", Location: "restoran", LocationName: "Ресторан", Kind: "sensor", System: "heating", Unit: "°C"},
+		{ID: "office.blinds.b1", Name: "Штора 1", Zone: "Lounge", Location: "office", LocationName: "Офис", Kind: "action", System: "curtains"},
+	}
+}
+
+func TestParseVoice(t *testing.T) {
+	cases := []struct {
+		text, action string
+		targets      []string
+		value        float64
+		ambiguous    int
+	}{
+		{"Робин, включи линию 1", "on", []string{"office.light.l1"}, 0, 0},
+		{"выключи линию 10", "off", []string{"office.light.l10"}, 0, 0},
+		{"Робин выключи свет в переговорной", "off", []string{"restoran.light.peregovornaia"}, 0, 0},
+		{"включи мой свет", "on", []string{"office.devs.d13"}, 0, 0},
+		{"поставь приток на 70 процентов", "set_speed", []string{"kitchen.vent.inlet"}, 70, 0},
+		{"выключи весь свет в офисе", "off", []string{"office.light.l1", "office.light.l10", "office.light.zerkalo", "office.devs.d13"}, 0, 0},
+		{"какая температура в ресторане", "query_temp", []string{"restoran.heating.scene_t"}, 0, 0},
+		{"включи линию", "on", nil, 0, 0}, // no number: nothing (numbered devices need their number)
+		{"открой штору 1", "open", []string{"office.blinds.b1"}, 0, 0},
+		{"что ты умеешь", "help", nil, 0, 0},
+	}
+	for _, c := range cases {
+		in := ParseVoice(c.text, vn())
+		if in.Action != c.action {
+			t.Errorf("%q: action %s, want %s", c.text, in.Action, c.action)
+			continue
+		}
+		if c.value != 0 && in.Value != c.value {
+			t.Errorf("%q: value %v", c.text, in.Value)
+		}
+		if len(in.Targets) != len(c.targets) {
+			t.Errorf("%q: targets %v, want %v (ambiguous %v)", c.text, in.Targets, c.targets, in.Ambiguous)
+			continue
+		}
+		for i := range c.targets {
+			if in.Targets[i] != c.targets[i] {
+				t.Errorf("%q: targets %v, want %v", c.text, in.Targets, c.targets)
+			}
+		}
+	}
+}

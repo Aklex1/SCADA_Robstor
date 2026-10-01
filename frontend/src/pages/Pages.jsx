@@ -7,7 +7,7 @@ const fmt = (ts) => (ts ? new Date(ts).toLocaleString("ru-RU", { day: "2-digit",
 const SEV_RU = { critical: "Критическая", major: "Серьёзная", warning: "Предупреждение", info: "Инфо" };
 const SEV_CLS = { critical: "crit", major: "major", warning: "warning", info: "info" };
 const CAT_RU = { command: "Команда", mode: "Режим", schedule: "Расписание", alarm: "Авария", auth: "Вход", system: "Система", config: "Настройка" };
-const SRC_RU = { ui: "оператор", schedule: "расписание", auto: "автоматика", system: "система", telegram: "Telegram" };
+const SRC_RU = { ui: "оператор", schedule: "расписание", auto: "автоматика", system: "система", telegram: "Telegram", voice: "голос (Робин)" };
 
 // ---------------------------------------------------------------- Alarms
 export function AlarmsPage() {
@@ -316,7 +316,7 @@ export function UsersPage() {
       await api(form.id ? `/api/users/${form.id}` : "/api/users", { method: form.id ? "PUT" : "POST",
         body: { username: form.username, full_name: form.full_name, role: form.role, active: form.active,
           password: isTab ? "" : form.password || "", pin: isTab ? form.pin || "" : "", must_change_pw: form.must_change,
-          locations: SCOPED.includes(form.role) ? form.locations : [], systems: form.role === "admin" ? [] : form.systems } });
+          locations: SCOPED.includes(form.role) ? form.locations : [], systems: form.role === "admin" ? [] : form.systems, voice: !!form.voice } });
       setForm(null); load(); toast("Сохранено");
     } catch (e) { toast(e.message, "error"); }
   };
@@ -329,7 +329,7 @@ export function UsersPage() {
   };
   const toggleLoc = (id) => setForm({ ...form, locations: isTab ? [id] : form.locations.includes(id) ? form.locations.filter((x) => x !== id) : [...form.locations, id] });
   const toggleSys = (id) => setForm({ ...form, systems: form.systems.includes(id) ? form.systems.filter((x) => x !== id) : [...form.systems, id] });
-  const blank = { username: "", full_name: "", role: "location_admin", password: "", pin: "", must_change: true, active: true, locations: [], systems: [] };
+  const blank = { username: "", full_name: "", role: "location_admin", password: "", pin: "", must_change: true, active: true, locations: [], systems: [], voice: false };
   const newTablet = (l) => {
     setTabletMenu(false);
     const taken = new Set(list.map((u) => u.username));
@@ -381,6 +381,11 @@ export function UsersPage() {
                 value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
             )}
             <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />активен</label>
+            {form.role !== "viewer" && (
+              <label className="row" style={{ gap: 6 }} title="Голосовые команды помощнику «Робин» (если модуль включён в «Настройках»)">
+                <input type="checkbox" className="toggle" checked={!!form.voice} onChange={(e) => setForm({ ...form, voice: e.target.checked })} />голосовое управление (Робин)
+              </label>
+            )}
           </div>
           {!isTab && !self && (form.password || !form.id) && (
             <label className="row" style={{ gap: 6 }}>
@@ -438,6 +443,7 @@ export function UsersPage() {
                   {locked(u) && <div><span className="badge crit">заблокирован до {new Date(u.locked_until).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span></div>}
                   {!locked(u) && u.failed_logins > 0 && <div className="muted" style={{ fontSize: 11 }}>неверных попыток: {u.failed_logins}</div>}
                   {u.must_change_pw && <div className="muted" style={{ fontSize: 11 }}>ждёт смены пароля</div>}
+                  {u.voice && <div className="muted" style={{ fontSize: 11 }}>🎙 голос (Робин)</div>}
                 </td>
                 <td>{u.password_set_by ? <><b>{u.password_set_by === u.username ? "сам пользователь" : u.password_set_by}</b>
                   <div className="muted mono">{fmt(u.password_set_at)}</div></> : "—"}</td>

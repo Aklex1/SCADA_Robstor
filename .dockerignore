@@ -8,3 +8,4 @@ secrets.env
 secret.key
 backups
 logs
+tls

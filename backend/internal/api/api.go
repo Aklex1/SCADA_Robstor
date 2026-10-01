@@ -99,6 +99,9 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("POST /api/controllers/{id}/replace/probe", a.need(auth.Admin, a.replaceProbe))
 	priv.HandleFunc("POST /api/controllers/{id}/replace", a.need(auth.Admin, a.replaceStart))
 	priv.HandleFunc("GET /api/controllers/{id}/replace", a.need(auth.Admin, a.replaceStatus))
+	priv.HandleFunc("GET /api/voice", a.voiceGet)
+	priv.HandleFunc("PUT /api/voice", a.need(auth.Admin, a.voiceSave))
+	priv.HandleFunc("POST /api/voice/command", a.voiceCommand)
 	priv.HandleFunc("GET /api/controller-backups", a.need(auth.Admin, a.ctrlBackupList))
 	priv.HandleFunc("PUT /api/controller-backups/{id}", a.need(auth.Admin, a.ctrlBackupSave))
 	priv.HandleFunc("POST /api/controller-backups/{id}/run", a.need(auth.Admin, a.ctrlBackupRun))
@@ -839,6 +842,7 @@ func (a *API) saveUser(w http.ResponseWriter, r *http.Request) {
 		Username, FullName, Role, Password, Pin string
 		Active                                  *bool
 		MustChange                              *bool `json:"must_change_pw"`
+		Voice                                   bool  `json:"voice"`
 		Locations, Systems                      []string
 	}
 	if decode(r, &req) != nil {
@@ -850,7 +854,7 @@ func (a *API) saveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := store.User{Username: strings.TrimSpace(req.Username), FullName: req.FullName, Role: req.Role, Active: req.Active == nil || *req.Active,
-		Locations: req.Locations, Systems: []string{}}
+		Locations: req.Locations, Systems: []string{}, Voice: req.Voice}
 	for _, l := range u.Locations {
 		if a.Hub.P().Locations[l] == nil {
 			fail(w, 400, "неизвестная локация "+l)
@@ -928,6 +932,9 @@ func (a *API) saveUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if !saved.Active {
 		msg += ", отключён"
+	}
+	if saved.Voice {
+		msg += ", голосовое управление"
 	}
 	if secret != "" {
 		if u.Role == auth.Tablet {

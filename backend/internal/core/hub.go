@@ -525,7 +525,7 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 	if !h.ControlEnabled(n.Segment) {
 		return ErrLocked
 	}
-	if (a.Source == "ui" || a.Source == "telegram") && h.IsAuto(nodeID) {
+	if (a.Source == "ui" || a.Source == "telegram" || a.Source == "voice") && h.IsAuto(nodeID) {
 		return ErrAutoMode
 	}
 	h.mu.RLock()

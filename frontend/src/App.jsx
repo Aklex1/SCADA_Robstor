@@ -12,6 +12,7 @@ import { AutomationsPage } from "./components/Automations.jsx";
 import Logo from "./components/Logo.jsx";
 import Tour from "./components/Tour.jsx";
 import AlarmPopup from "./components/AlarmPopup.jsx";
+import VoiceButton from "./components/Voice.jsx";
 import HelpPage from "./pages/Help.jsx";
 
 
@@ -162,6 +163,7 @@ export default function App() {
       {(firstLogin || myUI) && <MyInterfaceModal first={firstLogin} onClose={() => setMyUI(false)} />}
       {showTour && !firstLogin && <Tour role={user.role} onDone={endTour} />}
       <AlarmPopup />
+      <VoiceButton />
       <IdleLogout />
       <Toasts />
     </div>

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -146,6 +147,22 @@ func main() {
 		Handler: (&api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
 			WebDir: env.Get("WEB_DIR", "web"), TZ: tz}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+	// HTTPS for the LAN (secure context: microphone for the voice assistant). HTTPS_LISTEN=off disables.
+	if addr := env.Get("HTTPS_LISTEN", ":8443"); addr != "off" {
+		if cert, err := tlsCert(env.Get("TLS_DIR", "tls"), log); err != nil {
+			log.Error("https certificate", "err", err)
+		} else {
+			tsrv := &http.Server{Addr: addr, Handler: srv.Handler, ReadHeaderTimeout: 10 * time.Second,
+				TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
+			go func() {
+				log.Info("listening https", "addr", addr)
+				if err := tsrv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					log.Error("https", "err", err)
+				}
+			}()
+			defer tsrv.Close()
+		}
 	}
 	go func() {
 		log.Info("listening", "addr", srv.Addr)
