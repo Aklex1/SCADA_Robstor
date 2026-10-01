@@ -201,6 +201,7 @@ export default function VoiceAssistant() {
   const name = voice?.name || "Искра";
   const forms = useMemo(() => wakeForms(name), [name]);
   const wakeRe = useMemo(() => new RegExp(`^\\s*(${forms.join("|")})[\\s,.!]*`, "i"), [forms]);
+  const wakeAnyRe = useMemo(() => new RegExp(`(^|\\s)(${forms.join("|")})([\\s,.!]+|$)`, "i"), [forms]);
 
   const [panel, setPanel] = useState(false);
   const [listening, setListening] = useState(false);
@@ -260,7 +261,8 @@ export default function VoiceAssistant() {
       const spoken = speak(r.say, cfgRef.current, { queue: query });
       // «…? Скажите да или нет»: once the question is spoken, start recognition afresh — Chrome would
       // otherwise glue the answer to the assistant's own words heard from the speakers (and drop it)
-      if (r.confirm) spoken.then(() => { if (alwaysRef.current && micOKRef.current) { listen(true); wake(12000); } });
+      // after every answer recognition starts afresh: pieces heard while she talked must not stick to the next command
+      spoken.then(() => { if (alwaysRef.current && micOKRef.current && !touch) { listen(true); if (r.confirm) wake(12000); } });
       return r;
     } catch (e) {
       const msg = friendly(e);
@@ -276,55 +278,72 @@ export default function VoiceAssistant() {
     r.lang = "ru-RU";
     r.interimResults = true;
     r.continuous = continuous;
-    // Speed: Chrome marks a phrase final only ~1–1.5 s after you stop talking. A phrase that has not
-    // changed for QUIET ms is taken at once; its later final copy is ignored (handled set).
+    // Chrome gives one phrase as several result pieces at once («Искра освещение разработчики» + «включи»)
+    // and marks it final only ~1–1.5 s after you stop. So: the pieces from `base` on are joined into one
+    // phrase; a phrase that has not changed for QUIET ms is taken at once; taken pieces are consumed.
+    // A phrase without an action («освещение разработчики» … pause) is kept until «…включи» comes.
     const QUIET = 700;
-    const handled = new Set();
-    // a command said in parts («освещение разработчики» … «включи»): the part without a verb waits for the rest
-    const VERB_RE = /(включ|выключ|отключ|зажг|погас|потуш|запуст|откр|закр|подним|опуст|останов|стоп|постав|установ|выстав|сдела|измен|какая|какой|сколько|что|отмен|верни|^\s*да|^\s*нет|помощ|помоги|умееш|можешь|команд|подтвержд|выполня|давай|конечно|не надо|отстав)/i;
-    let carry = "", carryIdx = -1;
-    let quietTimer = null;
+    const VERB_RE = /(включ|выключ|отключ|зажг|погас|потуш|запуст|откр|закр|подним|опуст|останов|стоп|постав|установ|выстав|сдела|измен|какая|какой|сколько|что|отмен|верни|^\s*да|^\s*нет|помощ|помоги|умееш|можешь|команд|подтвержд|выполня|давай|конечно|не надо|отстав)/i;
+    let base = 0, len = 0, quietTimer = null, sentText = "";
+    // the name anywhere in the phrase; the command is what follows it
+    const splitWake = (text) => {
+      // the last «Искра» wins: an unfinished phrase before it is dropped
+      let m, last = null;
+      const re = new RegExp(wakeAnyRe.source, "gi");
+      while ((m = re.exec(text))) { last = m; if (m[0] === "") re.lastIndex++; }
+      return last ? { named: true, cmd: text.slice(last.index + last[0].length).trim() } : { named: false, cmd: text.trim() };
+    };
+    const unfinished = (t) => {
+      const w = t.toLowerCase().split(/\s+/).pop() || "";
+      return ["в", "во", "на", "у", "к", "по", "с", "со", "и", "все", "всё", "весь", "всю", "свет", "лампы", "лампу", "раздел", "локацию", "локации"].includes(w)
+        || /^(освещ|просвещ)/.test(w)
+        || (/^(включ|выключ|отключ|зажг|погас|откр|закр|постав|установ)/.test(w) && t.trim().split(/\s+/).length === 1); // the verb alone
+    };
+    const consume = () => { base = len; clearTimeout(quietTimer); };
     // «…? Скажите да или нет»: listen for the answer without the name
     const after = (rep) => (rep?.confirm ? wake(15000) : sleep());
-    const act = (idx, text) => {
-      if (handled.has(idx)) return;
-      handled.add(idx);
+    const act = (text) => {
       clearTimeout(quietTimer);
-      if (!continuous) { send(text).then(after, () => sleep()); return; }
-      const named = wakeRe.test(text);
+      if (!continuous) { consume(); send(text).then(after, () => sleep()); return; }
+      const { named, cmd } = splitWake(text);
       const followUp = !named && Date.now() < awakeUntil.current;
-      if (!named && !followUp) return;
-      const cmd = named ? text.replace(wakeRe, "") : text;
-      if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); sleep(600); return; }
-      if (isSpeaking()) return; // the assistant hears itself — only «стоп» counts while it talks
+      if (!named && !followUp) { consume(); return; }
+      if (STOP_RE.test(cmd)) { consume(); stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); sleep(600); return; }
+      if (isSpeaking()) { consume(); return; } // the assistant hears itself — only «стоп» counts while it talks
       setPanel(true);
-      if (named || idx === carryIdx) carry = ""; // the name starts anew; the same result already contains the carried part
-      const full = (carry + " " + cmd).trim();
-      if (!full) { setAnswer({ ok: true, say: "Слушаю…" }); chime(); wake(); return; }
-      if (!VERB_RE.test(full) && full.split(/\s+/).length < 8) { // no action yet: wait for «включи»
-        carry = full; carryIdx = idx; handled.delete(idx); // Chrome may continue this very result with «…включи»
-        setHeard(full + " …"); wake(); return;
-      }
-      carry = ""; carryIdx = -1;
-      send(full).then(after, () => sleep());
+      if (!cmd) { setAnswer({ ok: true, say: "Слушаю…" }); chime(); wake(); consume(); return; }
+      if (!VERB_RE.test(cmd) && cmd.split(/\s+/).length < 8) { setHeard(cmd + " …"); wake(); return; } // wait for «включи»
+      if (cmd === sentText) { consume(); return; } // the final copy of a phrase already taken
+      consume();
+      sentText = cmd;
+      send(cmd).then(after, () => sleep());
     };
     r.onresult = (e) => {
-      const idx = e.results.length - 1;
-      const res = e.results[idx];
-      const text = res[0].transcript;
-      console.debug("voice heard", idx, res.isFinal ? "final" : "interim", JSON.stringify(text), isSpeaking() ? "(while speaking)" : "");
-      if (handled.has(idx)) return;
-      const named = wakeRe.test(text);
+      len = e.results.length;
+      const parts = [];
+      let final = true;
+      for (let i = base; i < len; i++) {
+        parts.push(e.results[i][0].transcript);
+        if (!e.results[i].isFinal) final = false;
+      }
+      const text = parts.join(" ").replace(/\s+/g, " ").trim();
+      console.debug("voice heard", base, len, final ? "final" : "interim", JSON.stringify(text), isSpeaking() ? "(while speaking)" : "");
+      if (!text) return;
+      const { named, cmd } = splitWake(text);
       const followUp = continuous && !named && Date.now() < awakeUntil.current; // command right after «Искра»
-      if (continuous && !named && !followUp) return;
-      if (continuous && isSpeaking() && !(named && STOP_RE.test(text.replace(wakeRe, "")))) return; // own voice
-      setHeard(text);
+      if (continuous && !named && !followUp) { if (final) consume(); return; }
+      if (continuous && isSpeaking() && !(named && STOP_RE.test(cmd))) { consume(); return; } // own voice (and anything said over it)
+      setHeard(named ? cmd : text);
       if (continuous && named) wake(); // the name heard (even mid-phrase): show the indicator at once
       clearTimeout(quietTimer);
-      if (res.isFinal) { act(idx, text); return; }
-      // a wake word alone may be followed by the command after a pause — wait for the final there
-      if (continuous && named && !text.replace(wakeRe, "").trim()) return;
-      quietTimer = setTimeout(() => act(idx, text), QUIET);
+      if (final) {
+        if (continuous && unfinished(cmd)) { quietTimer = setTimeout(() => act(text), 1200); return; } // «включи освещение» + «разработчики» next
+        act(text); return;
+      }
+      if (continuous && named && !cmd) return; // the name alone: the command may follow after a pause
+      // the phrase stops on «освещение», «свет», «все», «в»…: more is coming («…разработчики») — wait for the final
+      if (unfinished(cmd)) return;
+      quietTimer = setTimeout(() => act(text), QUIET);
     };
     r.onend = () => {
       if (rec.current !== r) return; // replaced by a fresh session

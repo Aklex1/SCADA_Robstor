@@ -668,25 +668,14 @@ func (a *API) voiceUndoLast(r *http.Request, sc scope, cfg voiceSettings, name f
 		}
 		done = append(done, name(it.ID))
 	}
-	list := func(x []string) string {
-		if len(x) <= 4 {
-			return strings.Join(x, ", ")
-		}
-		return fmt.Sprintf("%d приборов", len(x))
-	}
+	// no device names: just what happened
 	switch {
 	case len(failed) == 0:
-		rep.OK, rep.Say = true, gw(cfg, "Отменила", "Отменил")+" «"+rec.Text+"»: вернула как было — "+list(done)+"."
-		if cfg.Gender == "male" {
-			rep.Say = strings.Replace(rep.Say, "вернула", "вернул", 1)
-		}
+		rep.OK, rep.Say = true, gw(cfg, "Отменила", "Отменил")+" последнюю команду, всё как было."
 	case len(done) > 0:
-		rep.OK, rep.Say = true, "Вернула как было: "+list(done)+". Не получилось: "+list(failed)+"."
-		if cfg.Gender == "male" {
-			rep.Say = strings.Replace(rep.Say, "Вернула", "Вернул", 1)
-		}
+		rep.OK, rep.Say = true, gw(cfg, "Отменила", "Отменил")+fmt.Sprintf(" последнюю команду, но %d %s не ответили.", len(failed), devicesWord(len(failed)))
 	default:
-		rep.Say = "Не получилось отменить: " + list(failed) + "."
+		rep.Say = "Не получилось отменить: приборы не отвечают."
 	}
 	rep.Done = done
 	return rep

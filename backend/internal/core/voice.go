@@ -131,6 +131,11 @@ var voiceStop = map[string]bool{"в": true, "во": true, "на": true, "и": tr
 var prepositions = map[string]bool{"в": true, "во": true, "на": true, "с": true, "со": true, "у": true, "к": true, "по": true, "из": true, "за": true}
 
 func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
+	if strings.Contains(text, ",") || strings.Contains(" "+strings.ToLower(text)+" ", " и ") {
+		if in, ok := parseList(stripWake(normPhrase(strings.ReplaceAll(text, ",", " и ")), wake), nodes); ok {
+			return in
+		}
+	}
 	t := stripWake(normPhrase(text), wake)
 	in := VoiceIntent{Action: "unknown", Text: t}
 	words := strings.Fields(t)
@@ -576,4 +581,78 @@ func pluralSpoken(words []string, cands []VoiceNode) bool {
 		}
 	}
 	return false
+}
+
+// parseList: «включи лампы Александр и Антон», «выключи Икром, Антон и зеркало» — several devices
+// in one command. Each part is parsed with the verb of the first one; all parts must name devices,
+// otherwise the phrase is parsed as a whole («включи и кром» is one split name).
+func parseList(t string, nodes []VoiceNode) (VoiceIntent, bool) {
+	var parts []string
+	for _, p := range strings.Split(" "+t+" ", " и ") {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) < 2 {
+		return VoiceIntent{}, false
+	}
+	first := ParseVoice(parts[0], nodes, nil)
+	if !controlActions[first.Action] || len(first.Targets) == 0 || len(first.Ambiguous) > 0 {
+		return VoiceIntent{}, false
+	}
+	verb := ""
+	for _, w := range strings.Fields(parts[0]) {
+		if verbAction(w) != "" {
+			verb = w
+			break
+		}
+	}
+	if verb == "" {
+		return VoiceIntent{}, false
+	}
+	out := first
+	out.Text = t
+	seen := map[string]bool{}
+	for _, id := range first.Targets {
+		seen[id] = true
+	}
+	for _, p := range parts[1:] {
+		q := p
+		if verbAction(strings.Fields(p)[0]) == "" {
+			q = verb + " " + p
+		}
+		sub := ParseVoice(q, nodes, nil)
+		if sub.Action != first.Action || len(sub.Targets) == 0 || len(sub.Ambiguous) > 0 {
+			return VoiceIntent{}, false
+		}
+		for _, id := range sub.Targets {
+			if !seen[id] {
+				seen[id] = true
+				out.Targets = append(out.Targets, id)
+			}
+		}
+		if sub.Unsure {
+			out.Unsure = true
+		}
+	}
+	out.Segment, out.All = "", len(out.Targets) > 1
+	return out, true
+}
+
+var controlActions = map[string]bool{"on": true, "off": true, "open": true, "close": true, "stop": true}
+
+func verbAction(w string) string {
+	switch {
+	case hasPrefixAny(w, "включ", "зажг", "запуст"):
+		return "on"
+	case hasPrefixAny(w, "выключ", "отключ", "погас", "потуш"):
+		return "off"
+	case hasPrefixAny(w, "откр", "подним"):
+		return "open"
+	case hasPrefixAny(w, "закр", "опуст"):
+		return "close"
+	case hasPrefixAny(w, "останов", "стоп"):
+		return "stop"
+	}
+	return ""
 }
