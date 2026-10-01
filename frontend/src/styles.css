@@ -429,3 +429,21 @@ input.toggle:disabled { opacity: .5; cursor: default; }
 .voice-pill.main.on { background: var(--red); border-color: var(--red); animation: voicePulse 1.2s ease-in-out infinite; }
 .voice-panel.touch { left: 12px; right: 12px; width: auto; bottom: 84px; }
 .voice-answer ul li { margin: 2px 0; }
+
+/* ---------- «Искра слушает» indicator (appears when the name is heard) */
+.voice-wake { position: fixed; z-index: 70; left: 50%; top: 18%; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px;
+  padding: 22px 30px 18px; border-radius: 22px; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(8px);
+  border: 1px solid color-mix(in srgb, var(--blue) 45%, var(--border2)); box-shadow: 0 20px 60px rgba(0,0,0,.45);
+  animation: wakeIn .35s cubic-bezier(.2,.9,.3,1.3); pointer-events: none; min-width: 220px; max-width: calc(100vw - 24px); }
+@keyframes wakeIn { from { opacity: 0; transform: translate(-50%, -16px) scale(.85); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+.voice-wake-orb { position: relative; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--blue) 70%, #fff), var(--blue)); box-shadow: 0 0 30px color-mix(in srgb, var(--blue) 60%, transparent); }
+.voice-wake-orb .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--blue); opacity: 0; animation: wakeRing 1.8s ease-out infinite; }
+.voice-wake-orb .r2 { animation-delay: .6s; } .voice-wake-orb .r3 { animation-delay: 1.2s; }
+@keyframes wakeRing { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(1.9); opacity: 0; } }
+.voice-wake-bars { display: flex; gap: 5px; height: 22px; align-items: center; }
+.voice-wake-bars span { width: 5px; height: 6px; border-radius: 3px; background: var(--blue); animation: wakeBar .9s ease-in-out infinite; }
+@keyframes wakeBar { 0%,100% { height: 6px; } 50% { height: 22px; } }
+.voice-wake-text { font-size: 16px; }
+.voice-wake-heard { font-size: 14px; color: var(--muted); max-width: 420px; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .voice-wake, .voice-wake-orb .ring, .voice-wake-bars span { animation: none; } }

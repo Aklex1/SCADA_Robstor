@@ -81,6 +81,21 @@ export default function VoiceAssistant() {
   const [answer, setAnswer] = useState(null);
   const [always, setAlways] = useState(() => getPref("scada.voice.always", true)); // PC: listen by the name
   const [micOK, setMicOK] = useState(null); // null = not asked, true/false
+  // «Искра» heard: animated indicator; for 8 s the next phrase is a command even without the name
+  const [awake, setAwake] = useState(false);
+  const awakeUntil = useRef(0);
+  const awakeTimer = useRef(null);
+  const wake = (ms = 8000) => {
+    awakeUntil.current = Date.now() + ms;
+    setAwake(true);
+    clearTimeout(awakeTimer.current);
+    awakeTimer.current = setTimeout(() => { awakeUntil.current = 0; setAwake(false); }, ms);
+  };
+  const sleep = (delay = 1500) => {
+    awakeUntil.current = 0;
+    clearTimeout(awakeTimer.current);
+    awakeTimer.current = setTimeout(() => setAwake(false), delay);
+  };
   const rec = useRef(null);
   const alwaysRef = useRef(always);
   alwaysRef.current = always && !touch;
@@ -121,14 +136,18 @@ export default function VoiceAssistant() {
     r.onresult = (e) => {
       const res = e.results[e.results.length - 1];
       const text = res[0].transcript;
-      if (!continuous || wakeRe.test(text)) setHeard(text);
+      const named = wakeRe.test(text);
+      const followUp = continuous && !named && Date.now() < awakeUntil.current; // command right after «Искра»
+      if (!continuous || named || followUp) setHeard(text);
+      if (continuous && named && !awake) wake(); // the name heard (even mid-phrase): show the indicator at once
       if (!res.isFinal) return;
-      if (!continuous) { send(text); return; }
-      if (wakeRe.test(text)) {
-        const cmd = text.replace(wakeRe, "");
-        if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); return; }
+      if (!continuous) { send(text).finally(() => sleep()); return; }
+      if (named || followUp) {
+        const cmd = named ? text.replace(wakeRe, "") : text;
+        if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); sleep(600); return; }
         setPanel(true);
-        if (cmd.trim()) send(cmd); else { setAnswer({ ok: true, say: "Слушаю" }); speak("Слушаю", cfgRef.current); }
+        if (cmd.trim()) { send(cmd).finally(() => sleep()); }
+        else { setAnswer({ ok: true, say: "Слушаю" }); speak("Слушаю", cfgRef.current); wake(); }
       }
     };
     r.onend = () => {
@@ -177,6 +196,17 @@ export default function VoiceAssistant() {
 
   return (
     <>
+      {awake && (
+        <div className="voice-wake" role="status" aria-live="polite">
+          <div className="voice-wake-orb">
+            <span className="ring r1" /><span className="ring r2" /><span className="ring r3" />
+            <svg viewBox="0 0 24 24" width="38" height="38" aria-hidden><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" /></svg>
+          </div>
+          <div className="voice-wake-bars">{[0, 1, 2, 3, 4].map((i) => <span key={i} style={{ animationDelay: `${i * 0.12}s` }} />)}</div>
+          <div className="voice-wake-text"><b>{name}</b> слушает…</div>
+          {heard && <div className="voice-wake-heard">«{heard.replace(wakeRe, "")}»</div>}
+        </div>
+      )}
       <div className={"voice-dock" + (touch ? " touch" : "")}>
         {showSummary && (speaking ? (
           <button className="voice-pill" onClick={stopSpeaking} title={`или скажите «${name}, стоп»`}>■ Стоп</button>
@@ -184,7 +214,7 @@ export default function VoiceAssistant() {
           <button className="voice-pill" onClick={summary} title="Озвучить серьёзные события за последние 24 часа">📋 Сводка 24 часа</button>
         ))}
         {allowed && (touch ? (
-          <button className={"voice-pill main" + (listening ? " on" : "")} onClick={() => { setPanel(true); secure ? listen(false) : null; }}>
+          <button className={"voice-pill main" + (listening ? " on" : "")} onClick={() => { setPanel(true); if (secure) { wake(10000); listen(false); } }}>
             🎙 {listening ? "Говорите…" : "Голосовая команда"}
           </button>
         ) : (
