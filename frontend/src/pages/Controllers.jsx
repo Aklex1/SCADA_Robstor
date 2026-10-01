@@ -37,6 +37,11 @@ function BackupCell({ c, b, reload }) {
           {PERIODS.map(([d, t]) => <option key={d} value={d}>{t}</option>)}
         </select>
       </label>
+      {b.native && (
+        <label className="row" style={{ gap: 6, fontSize: 12 }} title="Штатный архив Home Assistant: интеграции, устройства, пароли, дополнения — нужен для замены HA. Хранится в 2 последних копиях.">
+          <input type="checkbox" checked={b.config.full} disabled={!b.config.enabled} onChange={(e) => save({ full: e.target.checked })} />полный архив HA
+        </label>
+      )}
       <div className="row" style={{ gap: 6 }}>
         <button disabled={busy || b.running || !c.enabled} onClick={run} title="Выгрузить полную конфигурацию сейчас">{busy || b.running ? "Выгрузка…" : "Сделать сейчас"}</button>
       </div>
@@ -183,7 +188,7 @@ export default function ControllersPage() {
                     <button onClick={() => setSvc({ kind: "rs485", driver: c.id })} title="Тест линии RS-485 и связи с ПЧ">RS-485</button>
                     <button onClick={() => setSvc({ kind: "ssh", ctrl: c })} title="SSH-доступ SCADA (для полного бэкапа и замены)">SSH</button>
                   </>}
-                  {c.type === "jethub_mqtt" && <button className="danger" onClick={() => setSvc({ kind: "replace", ctrl: c })}
+                  {(c.type === "jethub_mqtt" || c.type === "ha") && <button className="danger" onClick={() => setSvc({ kind: "replace", ctrl: c })}
                     title="Поднять новый контроллер вместо вышедшего из строя по бэкапу">Заменить</button>}
                   <button onClick={() => setForm({ ...c, secret: "" })}>Изменить</button>
                   <button onClick={() => toggle(c)}>{c.enabled ? "Отключить" : "Включить"}</button>

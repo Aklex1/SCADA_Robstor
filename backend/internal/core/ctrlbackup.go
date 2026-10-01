@@ -23,6 +23,7 @@ import (
 type CtrlBackupCfg struct {
 	Enabled bool `json:"enabled"`
 	Days    int  `json:"days"` // period, 1…90
+	Full    bool `json:"full"` // Home Assistant: also the native full archive (needed to replace a failed HA)
 }
 
 type CtrlBackupStatus struct {
@@ -38,6 +39,7 @@ type CtrlBackupStatus struct {
 type CtrlBackupInfo struct {
 	ID        string           `json:"id"`
 	Supported bool             `json:"supported"`
+	Native    bool             `json:"native"` // can make a native full archive (Home Assistant)
 	Config    CtrlBackupCfg    `json:"config"`
 	Status    CtrlBackupStatus `json:"status"`
 	Next      *time.Time       `json:"next,omitempty"`
@@ -66,7 +68,7 @@ func (b *CtrlBackups) cfg(ctx context.Context, id string) (CtrlBackupCfg, CtrlBa
 		CtrlBackupCfg
 		Status CtrlBackupStatus `json:"status"`
 	}
-	v.Days = 7
+	v.Days, v.Full = 7, true
 	_, _ = b.hub.Store.GetSetting(ctx, ctrlBackupKey+id, &v)
 	if v.Days <= 0 {
 		v.Days = 7
@@ -90,7 +92,8 @@ func (b *CtrlBackups) List(ctx context.Context) ([]CtrlBackupInfo, error) {
 	for _, c := range ctrls {
 		cfg, st := b.cfg(ctx, c.ID)
 		_, ok := b.hub.Driver(c.ID).(drivers.ConfigExporter)
-		i := CtrlBackupInfo{ID: c.ID, Supported: ok, Config: cfg, Status: st}
+		_, native := b.hub.Driver(c.ID).(drivers.NativeBackuper)
+		i := CtrlBackupInfo{ID: c.ID, Supported: ok, Native: native, Config: cfg, Status: st}
 		if cfg.Enabled && c.Enabled {
 			n := time.Now()
 			if st.At != nil {
@@ -165,6 +168,14 @@ func (b *CtrlBackups) Run(ctx context.Context, a Actor, id string) (CtrlBackupSt
 	if err == nil {
 		st.Dir = filepath.Join(b.dir, safeDir(id), now.Format("2006-01-02_1504"))
 		err = writeFiles(st.Dir, files, &st)
+		if cfg, _ := b.cfg(ctx, id); err == nil && cfg.Full {
+			if nb, ok := b.hub.Driver(id).(drivers.NativeBackuper); ok {
+				if nerr := b.nativeArchive(ctx, nb, st.Dir, &st); nerr != nil {
+					files["_warnings.txt"] = append(files["_warnings.txt"], []byte("полный архив HA не сохранён: "+nerr.Error()+"\n")...)
+					_ = os.WriteFile(filepath.Join(st.Dir, "_warnings.txt"), files["_warnings.txt"], 0o600)
+				}
+			}
+		}
 		if w, ok := files["_warnings.txt"]; ok {
 			st.Note = strings.TrimSpace(string(w))
 			if len(st.Note) > 500 {
@@ -218,6 +229,30 @@ func safeDir(s string) string {
 	}, s)
 }
 
+// nativeArchive: the HA full archive into dir/ha_full_backup.tar (streamed to disk).
+func (b *CtrlBackups) nativeArchive(ctx context.Context, nb drivers.NativeBackuper, dir string, st *CtrlBackupStatus) error {
+	path := filepath.Join(dir, "ha_full_backup.tar")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
+	defer cancel()
+	_, err = nb.NativeBackup(cctx, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	if fi, err := os.Stat(path); err == nil {
+		st.Files++
+		st.Bytes += fi.Size()
+	}
+	return nil
+}
+
 // prune keeps the newest `keep` copies of a controller.
 func (b *CtrlBackups) prune(id string) {
 	root := filepath.Join(b.dir, safeDir(id))
@@ -235,6 +270,16 @@ func (b *CtrlBackups) prune(id string) {
 	for len(dirs) > b.keep {
 		_ = os.RemoveAll(filepath.Join(root, dirs[0]))
 		dirs = dirs[1:]
+	}
+	// full HA archives are big: keep them only in the 2 newest copies
+	n := 0
+	for i := len(dirs) - 1; i >= 0; i-- {
+		p := filepath.Join(root, dirs[i], "ha_full_backup.tar")
+		if _, err := os.Stat(p); err == nil {
+			if n++; n > 2 {
+				_ = os.Remove(p)
+			}
+		}
 	}
 }
 

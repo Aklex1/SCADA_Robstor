@@ -33,6 +33,7 @@ type BackupSet struct {
 	Dir      string   `json:"dir"`       // e.g. "2026-09-25_1805"
 	HasFiles bool     `json:"has_files"` // jethub_files.tar.gz present (apps, broker, units)
 	HasZ2M   bool     `json:"has_z2m"`   // zigbee2mqtt data present (tar or zip)
+	HAFull   int64    `json:"ha_full"`   // size of the native Home Assistant archive (0 = none)
 	Apps     []string `json:"apps"`      // e.g. "opt/kitchen-bridge"
 	Units    []string `json:"units"`     // systemd units in the backup
 	Ports    []string `json:"ports"`     // serial ports referenced by configs (to map onto the new device)
@@ -52,6 +53,9 @@ func (b *CtrlBackups) Backups(id string) []BackupSet {
 		s := BackupSet{Dir: e.Name(), Apps: []string{}, Units: []string{}, Ports: []string{}}
 		if _, err := os.Stat(filepath.Join(dir, "zigbee2mqtt_data.zip")); err == nil {
 			s.HasZ2M = true
+		}
+		if fi, err := os.Stat(filepath.Join(dir, haArchive)); err == nil {
+			s.HAFull = fi.Size()
 		}
 		if f, err := os.ReadFile(filepath.Join(dir, "jethub_files.tar.gz")); err == nil && len(f) > 0 {
 			s.HasFiles = true
@@ -129,6 +133,7 @@ type ProbeResult struct {
 	SerialPorts []string    `json:"serial_ports"`
 	Installed   []string    `json:"installed"` // already running services
 	Backups     []BackupSet `json:"backups"`
+	HA          *HAProbe    `json:"ha,omitempty"` // Home Assistant target
 }
 
 func normMAC(m string) string {
@@ -152,12 +157,24 @@ func arpMAC(ip string) string {
 }
 
 func (c *Controllers) Probe(ctx context.Context, b *CtrlBackups, id string, req ProbeRequest) (ProbeResult, error) {
-	if _, ok := c.find(ctx, id); !ok {
+	rec, ok := c.find(ctx, id)
+	if !ok {
 		return ProbeResult{}, ErrUnknownNode
 	}
 	ip := strings.TrimSpace(req.IP)
 	if net.ParseIP(ip) == nil {
 		return ProbeResult{}, fmt.Errorf("%w: IP-адрес нового контроллера", ErrBadRequest)
+	}
+	if rec.Type == "ha" {
+		res := ProbeResult{IP: ip, SSH: "n/a", SerialPorts: []string{}, Installed: []string{}, Backups: b.Backups(id)}
+		p, up := c.probeHA(ctx, ip)
+		res.Reachable, res.HA = up, p
+		res.MACSeen = arpMAC(ip)
+		if req.MAC != "" && res.MACSeen != "" {
+			m := normMAC(req.MAC) == res.MACSeen
+			res.MACMatch = &m
+		}
+		return res, nil
 	}
 	res := ProbeResult{IP: ip, SSH: "no_access", SerialPorts: []string{}, Installed: []string{}, Backups: b.Backups(id)}
 	if conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, "22"), 5*time.Second); err == nil {
@@ -311,11 +328,15 @@ func (c *Controllers) StartReplace(ctx context.Context, a Actor, b *CtrlBackups,
 	if !ok {
 		return nil, ErrUnknownNode
 	}
-	if rec.Type != "jethub_mqtt" {
-		return nil, fmt.Errorf("%w: замена поддерживается для JetHub", ErrBadRequest)
-	}
 	if net.ParseIP(req.IP) == nil {
 		return nil, fmt.Errorf("%w: IP-адрес нового контроллера", ErrBadRequest)
+	}
+	switch rec.Type {
+	case "ha":
+		return c.startReplaceHA(ctx, a, b, rec, req)
+	case "jethub_mqtt":
+	default:
+		return nil, fmt.Errorf("%w: замена не поддерживается для типа %s", ErrBadRequest, rec.Type)
 	}
 	var set *BackupSet
 	for _, s := range b.Backups(id) {

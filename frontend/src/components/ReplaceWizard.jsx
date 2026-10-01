@@ -104,6 +104,17 @@ export function ReplaceWizard({ ctrl, onClose }) {
     } catch (e) { toast(e.message, "error"); }
   };
   const sshOK = probe && (probe.ssh === "key" || probe.ssh === "password_installed");
+  const isHA = ctrl.type === "ha";
+  const haSets = (probe?.backups || []).filter((b) => b.ha_full > 0);
+  const startHA = async () => {
+    if (!confirm(`Старый Home Assistant «${ctrl.title}» выключен?
+
+Начать восстановление на ${probe.ip}? Новый HA получит все настройки, пользователей и пароли из архива.`)) return;
+    try {
+      const j = await api(`${base}/replace`, { method: "POST", body: { ip: probe.ip, backup: opt.backup, zigbee: opt.addons, switch_url: opt.switch_url } });
+      setJob(j);
+    } catch (e) { toast(e.message, "error"); }
+  };
 
   if (job) {
     return (
@@ -123,6 +134,55 @@ export function ReplaceWizard({ ctrl, onClose }) {
             {job.log.join("\n")}
           </pre>
           {!job.running && <div><button onClick={() => { setJob(null); setProbe(null); }}>Новая замена</button></div>}
+        </div>
+      </Modal>
+    );
+  }
+
+  if (isHA) {
+    const ready = probe?.reachable && probe.ha && !probe.ha.onboarded && probe.ha.restore_api;
+    return (
+      <Modal title={`Заменить Home Assistant — ${ctrl.title}`} onClose={onClose} wide>
+        <div style={{ display: "grid", gap: 14 }}>
+          <div className="hint" style={{ marginTop: 0 }}>
+            Установите на новый контроллер чистый <b>Home Assistant OS</b> и <b>не проходите</b> первую настройку (не создавайте пользователя).
+            SCADA загрузит в него полный архив из бэкапа и запустит восстановление: вернутся интеграции, устройства, автоматизации, пользователи и токены.
+            Нужна копия с «полным архивом HA».
+          </div>
+          <div className="form-grid">
+            <label>IP нового Home Assistant<input value={f.ip} onChange={(e) => setF({ ...f, ip: e.target.value.trim() })} placeholder="172.16.50.xxx" /></label>
+            <label>MAC (для проверки, необязательно)<input value={f.mac} onChange={(e) => setF({ ...f, mac: e.target.value.trim() })} /></label>
+          </div>
+          <div><button className="primary" disabled={!f.ip || busy} onClick={async () => {
+            setBusy(true);
+            try { const p = await api(`${base}/replace/probe`, { method: "POST", body: { ip: f.ip, mac: f.mac } }); setProbe(p);
+              const first = p.backups.find((b) => b.ha_full > 0); if (first) setOpt({ backup: first.dir, addons: true, switch_url: true }); }
+            catch (e) { toast(e.message, "error"); }
+            setBusy(false);
+          }}>{busy ? "Проверка…" : "Проверить"}</button></div>
+          {probe && (
+            <section className="card" style={{ display: "grid", gap: 6 }}>
+              <div>Home Assistant отвечает (порт 8123): <Ok v={probe.reachable} /></div>
+              <div>MAC: {probe.mac_seen ? <span className="mono">{probe.mac_seen}</span> : <span className="muted">не виден из этой сети</span>}
+                {probe.mac_match != null && <> — {probe.mac_match ? <Ok v yes="совпадает" /> : <Ok v={false} no="НЕ совпадает" />}</>}</div>
+              {probe.ha && <div>Чистая установка (первая настройка не пройдена): <Ok v={!probe.ha.onboarded} yes="да" no="нет — HA уже настроен, восстановление невозможно" /></div>}
+              {probe.ha && <div>Восстановление из архива поддерживается: <Ok v={probe.ha.restore_api} /></div>}
+            </section>
+          )}
+          {ready && (haSets.length === 0 ? <div className="err">Нет копии с полным архивом HA — включите «полный архив HA» в бэкапе этого контроллера и сделайте копию.</div> : opt && (
+            <section className="card" style={{ display: "grid", gap: 10 }}>
+              <label className="row" style={{ gap: 8 }}>Копия
+                <select value={opt.backup} onChange={(e) => setOpt({ ...opt, backup: e.target.value })}>
+                  {haSets.map((b) => <option key={b.dir} value={b.dir}>{b.dir.replace("_", " ")} · {(b.ha_full / 1048576).toFixed(0)} МБ</option>)}
+                </select>
+              </label>
+              <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={opt.addons} onChange={(e) => setOpt({ ...opt, addons: e.target.checked })} />
+                <span>восстановить дополнения (Zigbee2MQTT, Mosquitto и др.) — с ними Zigbee-сеть вернётся без повторного сопряжения</span></label>
+              <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={opt.switch_url} onChange={(e) => setOpt({ ...opt, switch_url: e.target.checked })} />
+                <span>после восстановления переключить «{ctrl.title}» в SCADA на {probe.ip}</span></label>
+              <div><button className="primary" onClick={startHA}>Начать замену</button></div>
+            </section>
+          ))}
         </div>
       </Modal>
     );
