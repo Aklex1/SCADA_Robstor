@@ -173,6 +173,8 @@ export function speak(text, cfg, { queue = false } = {}) {
   return speakChain;
 }
 
+const YESNO_RE = /^\s*(да|нет|подтверждаю|не надо)[\s.!]*$/i;
+
 // «Искра, стоп» — stop talking (handled in the browser, nothing goes to the server)
 const STOP_RE = /^\s*(стоп|хватит|замолчи|молчи|тише|перестань|отмена|достаточно|прекрати)[\s.!]*$/i;
 
@@ -228,6 +230,7 @@ export default function VoiceAssistant() {
   const alwaysRef = useRef(always);
   alwaysRef.current = always && !touch;
   const consumeRef = useRef(null);
+  const confirmRef = useRef(false); // a «…? Подтверждаете?» question is waiting for the answer
   const micOKRef = useRef(micOK);
   micOKRef.current = micOK;
   const cfgRef = useRef(voice);
@@ -252,6 +255,7 @@ export default function VoiceAssistant() {
     if (!t) return;
     setHeard(t);
     if (STOP_RE.test(t)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); return; }
+    confirmRef.current = false;
     const query = QUERY_RE.test(t);
     setThinking(true);
     setAnswer({ ok: true, say: "Одну секунду, сверяю данные…", wait: true });
@@ -263,6 +267,7 @@ export default function VoiceAssistant() {
       // «…? Скажите да или нет»: once the question is spoken, start recognition afresh — Chrome would
       // otherwise glue the answer to the assistant's own words heard from the speakers (and drop it)
       // after every answer recognition starts afresh: pieces heard while she talked must not stick to the next command
+      confirmRef.current = !!r.confirm;
       spoken.then(() => { consumeRef.current?.(); if (r.confirm) wake(12000); }); // drop what was heard while she talked
       return r;
     } catch (e) {
@@ -347,6 +352,9 @@ export default function VoiceAssistant() {
       const { named, cmd } = splitWake(text);
       const followUp = continuous && !named && Date.now() < awakeUntil.current; // command right after «Искра»
       if (continuous && !named && !followUp) { if (final) consume(); return; }
+      // a short answer to «…? Подтверждаете?» is taken even while she talks (her question has no «да»/«нет» in it)
+      const answerOver = continuous && confirmRef.current && isSpeaking() && YESNO_RE.test(cmd);
+      if (answerOver) { stopSpeaking(); confirmRef.current = false; clearTimeout(quietTimer); consume(); send(cmd).then(after, () => sleep()); return; }
       if (continuous && isSpeaking() && !(named && STOP_RE.test(cmd))) { consume(); return; } // own voice (and anything said over it)
       setHeard(named ? cmd : text);
       if (continuous && named) wake(); // the name heard (even mid-phrase): show the indicator at once

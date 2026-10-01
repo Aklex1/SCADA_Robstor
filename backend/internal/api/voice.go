@@ -108,6 +108,7 @@ func (a *API) voiceSave(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
+	go a.WarmVoice(context.Background()) // a newly chosen server voice loads right away
 	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "warning", Category: "config", Username: actor(r).User, Source: "ui",
 		Message: fmt.Sprintf("Голосовой помощник «%s» %s, голос: %s %s", v.Name, map[bool]string{true: "включён", false: "выключен"}[v.Enabled],
 			map[string]string{"female": "женский", "male": "мужской"}[v.Gender], v.Voice)})
@@ -358,7 +359,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rep.OK, rep.Confirm = true, true
-		rep.Say = verb + " " + what + "? Да или нет?"
+		rep.Say = verb + " " + what + "? Подтверждаете?" // no «да»/«нет» in it: the answer is accepted even while she talks
 	default:
 		voicePending.take(actor(r).User)
 		rep = a.voiceExecute(r, sc, cfg, in, name)

@@ -142,10 +142,12 @@ func main() {
 	}
 	hub.Journal(ctx, store.JournalEntry{Category: "system", Source: "system", Message: "SCADA запущена"})
 
+	apiSrv := &api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
+		WebDir: env.Get("WEB_DIR", "web"), TZ: tz}
+	go apiSrv.WarmVoice(ctx) // the Vosk voice loads ~2 min: start right away, not on the first phrase
 	srv := &http.Server{
 		Addr: env.Get("LISTEN", ":8090"),
-		Handler: (&api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
-			WebDir: env.Get("WEB_DIR", "web"), TZ: tz}).Handler(),
+		Handler: apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// HTTPS for the LAN (secure context: microphone for the voice assistant). HTTPS_LISTEN=off disables.

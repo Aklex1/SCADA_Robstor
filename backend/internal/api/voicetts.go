@@ -442,3 +442,25 @@ func voskSay(v piperVoice, rate float64, text string) ([]byte, error) {
 	}
 	return b, err
 }
+
+// WarmVoice: load the configured server voice at SCADA start and pre-synthesize the usual phrases.
+func (a *API) WarmVoice(ctx context.Context) {
+	cfg := a.voiceCfg(ctx)
+	if !cfg.Enabled || cfg.TTS != "server" || cfg.SVoice == "" {
+		return
+	}
+	for i := 0; i < 40; i++ { // Vosk answers «загружается» until the model is in memory
+		if _, err := piperSay(cfg.SVoice, cfg.Rate, "Слушаю"); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
+	for _, t := range []string{"Одну секунду, сверяю данные", "Одну секунду, собираю сводку", "Готово.", "Хорошо, ничего не делаю."} {
+		_, _ = piperSay(cfg.SVoice, cfg.Rate, t)
+	}
+	a.Log.Info("voice ready", "voice", cfg.SVoice)
+}
