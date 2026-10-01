@@ -26,6 +26,8 @@ func TestParseVoice(t *testing.T) {
 		{"выключи линию 10", "off", []string{"office.light.l10"}, 0, 0},
 		{"Искра выключи свет в переговорной", "off", []string{"restoran.light.peregovornaia"}, 0, 0},
 		{"включи мой свет", "on", []string{"office.devs.d13"}, 0, 0},
+		{"Искра включи и кром", "on", []string{"office.devs.d13"}, 0, 0},
+		{"выключи лампу икрам", "off", []string{"office.devs.d13"}, 0, 0},
 		{"поставь приток на 70 процентов", "set_speed", []string{"kitchen.vent.inlet"}, 70, 0},
 		{"выключи весь свет в офисе", "off", []string{"office.light.l1", "office.light.l10", "office.light.zerkalo", "office.devs.d13"}, 0, 0},
 		{"какая температура в ресторане", "query_temp", []string{"restoran.heating.scene_t"}, 0, 0},

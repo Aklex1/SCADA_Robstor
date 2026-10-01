@@ -117,6 +117,9 @@ var voiceStop = map[string]bool{"в": true, "во": true, "на": true, "и": tr
 	"процентов": true, "процента": true, "процент": true, "градусов": true, "градуса": true, "градус": true, "скорость": true, "скорости": true,
 	"температуру": true, "температура": true, "уставку": true, "режим": true, "сейчас": true, "пж": true, "плиз": true}
 
+// prepositions are never glued to a neighbour («свет в» is not a name); «и» is (often a split name: «и кром»)
+var prepositions = map[string]bool{"в": true, "во": true, "на": true, "с": true, "со": true, "у": true, "к": true, "по": true, "из": true, "за": true}
+
 func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	t := stripWake(normPhrase(text), wake)
 	in := VoiceIntent{Action: "unknown", Text: t}
@@ -200,6 +203,20 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		}
 	}
 	var rest []string
+	// speech recognition splits unusual names («Икром» -> «и кром»): joined neighbours are also tried
+	var joined2 []string
+	for i := 0; i+1 < len(words); i++ {
+		if i == verbIdx || i+1 == verbIdx || numRe.MatchString(words[i]) || numRe.MatchString(words[i+1]) {
+			continue
+		}
+		a, b := words[i], words[i+1]
+		if prepositions[a] || prepositions[b] || hasPrefixAny(a, "свет", "освещ", "ламп") || hasPrefixAny(b, "свет", "освещ", "ламп") {
+			continue
+		}
+		if (len([]rune(a)) <= 3 || len([]rune(b)) <= 3) && len([]rune(a+b)) >= 5 {
+			joined2 = append(joined2, stem(a+b))
+		}
+	}
 	for i, w := range words {
 		if i == verbIdx || voiceStop[w] {
 			continue
@@ -266,6 +283,9 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			continue
 		}
 		sc := matchScore(target, n)
+		if j := matchScore(joined2, n); j > sc {
+			sc = j
+		}
 		if lightWord && n.System == "lighting" {
 			sc++
 		}
@@ -335,8 +355,9 @@ func matchScore(target []string, n VoiceNode) int {
 			score++
 			continue
 		}
-		for s := range name { // a longer/shorter form of the same word
-			if len([]rune(s)) >= 4 && len([]rune(t)) >= 4 && (strings.HasPrefix(s, t) || strings.HasPrefix(t, s)) {
+		for s := range name { // a longer/shorter form of the same word, or one misheard letter
+			rs, rt := []rune(s), []rune(t)
+			if len(rs) >= 4 && len(rt) >= 4 && (strings.HasPrefix(s, t) || strings.HasPrefix(t, s) || levenshtein(rs, rt) <= 1) {
 				score++
 				break
 			}
@@ -376,4 +397,27 @@ func VoiceNodes(p *config.Plant, visible func(loc string) bool, alias func(id st
 		}
 	}
 	return out
+}
+
+func levenshtein(a, b []rune) int {
+	if d := len(a) - len(b); d > 1 || d < -1 {
+		return 2
+	}
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			c := 1
+			if a[i-1] == b[j-1] {
+				c = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+c)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
