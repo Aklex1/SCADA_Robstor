@@ -321,13 +321,15 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		zone, oneZone := "", true // all of them curtains of one zone: «шторы в зоне «Разработчики»»
 		for i, id := range in.Targets {
 			n := p.Nodes[id]
-			if n == nil || (n.Kind != "cover" && n.Kind != "action") || n.Zone == "" || (i > 0 && n.Zone != zone) {
+			if n == nil || (n.Kind != "cover" && n.Kind != "action" && n.Kind != "light") || n.Zone == "" || (i > 0 && (n.Zone != zone || (n.Kind == "light") != (p.Nodes[in.Targets[0]].Kind == "light"))) {
 				oneZone = false
 				break
 			}
 			zone = n.Zone
 		}
 		switch {
+		case oneZone && zone != "" && p.Nodes[in.Targets[0]].Kind == "light":
+			what = "весь свет в зоне «" + zone + "»"
 		case oneZone && zone != "":
 			what = "шторы в зоне «" + zone + "»"
 		case p.Segments[in.Segment] != nil:

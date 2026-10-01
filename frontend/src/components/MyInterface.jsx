@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { can, canSys, displayName, useStore } from "../store.jsx";
 import { Modal } from "./Automations.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
+import WindowWall from "./WindowWall.jsx";
 import NodeDrawer from "./NodeDrawer.jsx";
 
 export function allLocations(plant) {
@@ -120,7 +121,7 @@ export function MyDevicesPage({ onEdit }) {
         <button data-tour="pick" onClick={onEdit}>Выбрать приборы</button>
       </div>
       {segment.nodes.length ? (
-        <section className="card"><SegmentPlan segment={segment} onSelect={setSel} selected={sel} /></section>
+        <section className="card">{segment.view === "windows" ? <WindowWall segment={segment} onSelect={setSel} selected={sel} /> : <SegmentPlan segment={segment} onSelect={setSel} selected={sel} />}</section>
       ) : (
         <div className="card stub">Приборы не выбраны. <button className="primary" onClick={onEdit}>Выбрать</button></div>
       )}

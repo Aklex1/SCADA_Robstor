@@ -515,3 +515,38 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .vnames-loc input { width: 100%; min-width: 0; color: var(--text); }
 .voice-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .voice-options button { padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+
+/* curtains as a facade (segment view "windows") */
+.ww { display: grid; gap: 12px; }
+.ww-zone { background: var(--room); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 10px; }
+.ww-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.ww-title { font-weight: 600; font-size: 15px; }
+.ww-street { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.ww-ctl { display: flex; gap: 10px; flex-wrap: wrap; }
+.ww-row { display: flex; align-items: center; gap: 2px; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 2px 4px 2px 8px; }
+.ww-row-name { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.ww-btn { min-width: 30px; padding: 4px 6px; font-size: 12px; line-height: 1; }
+.ww-scroll { overflow-x: auto; }
+.ww-facade { display: block; }
+.ww-wall { fill: var(--panel2); stroke: var(--border); }
+.ww-pane { cursor: pointer; }
+.ww-glass { fill: color-mix(in srgb, var(--blue) 14%, var(--tile)); }
+.ww-blind { fill: color-mix(in srgb, var(--yellow) 55%, var(--tile)); transition: height .4s; }
+.ww-slat { stroke: rgba(0,0,0,.18); stroke-width: 1; }
+.ww-frame { fill: none; stroke: var(--border2); stroke-width: 1.5; }
+.ww-pane:hover .ww-frame { stroke: var(--blue); }
+.ww-pane.selected .ww-frame { stroke: var(--blue); stroke-width: 2.5; }
+.ww-pane.off .ww-glass { fill: var(--tile); }
+.ww-pane.off .ww-frame { stroke-dasharray: 4 3; stroke: var(--faint); }
+.ww-pane.moving .ww-blind { animation: wwmove 1s ease-in-out infinite alternate; }
+@keyframes wwmove { from { opacity: 1; } to { opacity: .45; } }
+.ww-num { fill: var(--muted); font-size: 11px; }
+.ww-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.ww-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; border: 1px solid var(--border2); }
+.ww-l-open { background: color-mix(in srgb, var(--blue) 14%, var(--tile)); }
+.ww-l-closed { background: color-mix(in srgb, var(--yellow) 55%, var(--tile)); }
+.zone-btn { cursor: pointer; }
+.zone-btn rect { fill: var(--panel2); stroke: var(--border2); }
+.zone-btn text { fill: var(--text); font-size: 12px; }
+.zone-btn:hover rect { stroke: var(--blue); }
+.zone-btn.disabled { cursor: default; opacity: .4; }

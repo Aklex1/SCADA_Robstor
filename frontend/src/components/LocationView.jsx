@@ -3,6 +3,7 @@ import { can, canSys, useStore } from "../store.jsx";
 import { api } from "../api.js";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
+import WindowWall from "./WindowWall.jsx";
 import NodeDrawer from "./NodeDrawer.jsx";
 import { AutomationCards, SegmentAutomationsModal, segmentAutomations } from "./Automations.jsx";
 import { isOnState } from "./Glyph.jsx";
@@ -178,7 +179,9 @@ export default function LocationView({ location, extra }) {
               </div>
               {!editing && <AutomationCards segment={seg} />}
               {settingsFor === seg.full_id && <SegmentAutomationsModal segment={seg} onClose={() => setSettingsFor(null)} />}
-              <SegmentPlan segment={seg} onSelect={setSel} selected={sel} editing={editing} drag={editing ? drag : null} />
+              {seg.view === "windows" && !editing
+                ? <WindowWall segment={seg} onSelect={setSel} selected={sel} />
+                : <SegmentPlan segment={seg} onSelect={setSel} selected={sel} editing={editing} drag={editing ? drag : null} />}
             </section>
           );
         })}

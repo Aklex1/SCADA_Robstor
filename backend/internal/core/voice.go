@@ -55,6 +55,7 @@ type VoiceNode struct {
 	ID, Name, Alias, Zone, Location, LocationName, Kind, System string
 	Unit                                                        string
 	Segment, SegmentName                                        string // section of the location
+	Code                                                        string // device code from its id: «rt6», «r6» (curtains)
 	LocAlias, SegAlias                                          string // other names for the voice (admin), comma separated
 }
 
@@ -71,6 +72,10 @@ var (
 )
 
 // Latin device codes as speech recognition writes them: «р 6», «эр 6», «R 6» -> r6; «рт 6», «эр тэ 6» -> rt6
+var codeRe = regexp.MustCompile(`^(r|rt)\d+$`)
+
+var rowRe = regexp.MustCompile(`(верхн|нижн)[а-я]*`)
+
 var (
 	rtCodeRe = regexp.MustCompile(`(^|\s)(rt|рт|эртэ|эр тэ|р т|r t)\s?(\d+)`)
 	rCodeRe  = regexp.MustCompile(`(^|\s)(r|р|эр)\s?(\d+)`)
@@ -80,6 +85,12 @@ func normPhrase(s string) string {
 	s = strings.ToLower(strings.ReplaceAll(s, "ё", "е"))
 	s = punctRe.ReplaceAllString(s, " ")
 	s = strings.NewReplacer(",", " ", "%", " процентов ", "лаундж", "lounge", "лаунж", "lounge", "лаундже", "lounge").Replace(s)
+	s = rowRe.ReplaceAllStringFunc(s, func(w string) string { // «верхний ряд» = curtains «Верх N», «нижний» = «Низ N»
+		if strings.HasPrefix(w, "верхн") {
+			return "верх"
+		}
+		return "низ"
+	})
 	s = spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
 	s = rtCodeRe.ReplaceAllString(s, "${1}rt${3}")
 	s = rCodeRe.ReplaceAllString(s, "${1}r${3}")
@@ -279,15 +290,19 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	// «шторы …» looks among curtain sections only, other phrases among the rest
 	curtainPhrase := false
 	for _, w := range words {
-		if hasPrefixAny(w, "штор", "жалюз", "рулон", "портьер", "занавес") {
+		if hasPrefixAny(w, "штор", "жалюз", "рулон", "портьер", "занавес", "ряд") {
 			curtainPhrase = true
 		}
 	}
 	segCurtain := map[string]bool{}
 	for _, n := range nodes {
 		if n.Segment != "" {
-			segCurtain[n.Segment] = hasCurtainWord(n.SegmentName)
+			segCurtain[n.Segment] = hasCurtainWord(n.SegmentName) || n.System == "curtains"
 		}
+	}
+	// «включи/выключи» never means a curtain section, «открой/закрой» only a curtain section
+	if in.Action == "open" || in.Action == "close" {
+		curtainPhrase = true
 	}
 	var segHits []string
 	var rest []string
@@ -350,7 +365,7 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	lightWord, curtainWord := false, false
 	var target []string
 	for _, s := range rest {
-		if hasPrefixAny(s, "штор", "жалюз", "рулон", "портьер", "занавес") { // «шторы» = the curtains of the place
+		if hasPrefixAny(s, "штор", "жалюз", "рулон", "портьер", "занавес", "ряд") { // «шторы» = the curtains of the place
 			curtainWord = true
 			continue
 		}
@@ -518,6 +533,20 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	if len(cands) > 1 && !in.All && pluralSpoken(words, cands) { // «включи облака» = all of them
 		in.All = true
 	}
+	if len(cands) > 1 && !in.All { // only the zone was named («свет у проектировщиков»): the whole zone
+		zoneOnly, zone := true, cands[0].Zone
+		for _, c := range cands {
+			bare := c
+			bare.Zone = ""
+			if c.Zone == "" || c.Zone != zone || matchScore(target, bare) > 0 {
+				zoneOnly = false
+				break
+			}
+		}
+		if zoneOnly {
+			in.All = true
+		}
+	}
 	if len(cands) == 1 || in.All {
 		in.Targets = ids
 	} else {
@@ -564,6 +593,7 @@ func matchLoc(s string, locStems map[string]string) string {
 func matchScore(target []string, n VoiceNode) int {
 	name := map[string]bool{}
 	nums := map[string]bool{}
+	zone := map[string]bool{}
 	for _, src := range []string{n.Name, n.Alias, n.Zone} {
 		for _, s := range stems(src) {
 			if numRe.MatchString(s) {
@@ -573,7 +603,13 @@ func matchScore(target []string, n VoiceNode) int {
 			}
 		}
 	}
-	score := 0
+	for _, s := range stems(n.Zone) {
+		zone[s] = true
+	}
+	if n.Code != "" { // «rt6» names the device and its number
+		name[n.Code] = true
+	}
+	score, nameHit := 0, false
 	for _, t := range target {
 		if numRe.MatchString(t) {
 			if !nums[t] {
@@ -584,20 +620,26 @@ func matchScore(target []string, n VoiceNode) int {
 		}
 		if name[t] {
 			score++
+			if !zone[t] && t != "верх" && t != "низ" { // a row word is not a device name: «верх у lounge» = the whole row
+				nameHit = true
+			}
 			continue
 		}
 		for s := range name { // a longer/shorter form of the same word, or one misheard letter
 			rs, rt := []rune(s), []rune(t)
 			if len(rs) >= 4 && len(rt) >= 4 && (strings.HasPrefix(s, t) || strings.HasPrefix(t, s) || levenshtein(rs, rt) <= 1) {
 				score++
+				if !zone[s] {
+					nameHit = true
+				}
 				break
 			}
 		}
 	}
-	if len(nums) > 0 && score > 0 { // a numbered device needs its number
+	if len(nums) > 0 && score > 0 && nameHit { // a numbered device needs its number (not when only its zone was named)
 		has := false
 		for _, t := range target {
-			if nums[t] {
+			if nums[t] || (n.Code != "" && t == n.Code) {
 				has = true
 			}
 		}
@@ -608,7 +650,6 @@ func matchScore(target []string, n VoiceNode) int {
 	return score
 }
 
-// VoiceNodes: what a user may address (visible locations, not hidden).
 // VoiceNodes: what the user may address by voice. names: other names of locations/sections (id -> "a, b").
 func VoiceNodes(p *config.Plant, visible func(loc string) bool, alias func(id string) string, names map[string]string) []VoiceNode {
 	var out []VoiceNode
@@ -622,7 +663,11 @@ func VoiceNodes(p *config.Plant, visible func(loc string) bool, alias func(id st
 					if n.Hidden {
 						continue
 					}
-					out = append(out, VoiceNode{ID: n.FullID, Name: n.Name, Alias: alias(n.FullID), Zone: n.Zone, Location: l.ID,
+					code := ""
+					if codeRe.MatchString(n.ID) {
+						code = n.ID
+					}
+					out = append(out, VoiceNode{Code: code, ID: n.FullID, Name: n.Name, Alias: alias(n.FullID), Zone: n.Zone, Location: l.ID,
 						LocationName: l.Name, Kind: n.Kind, System: s.System, Unit: n.Unit, Segment: s.FullID, SegmentName: s.Name,
 						LocAlias: names[l.ID], SegAlias: names[s.FullID]})
 				}

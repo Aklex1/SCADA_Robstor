@@ -49,6 +49,7 @@ type Segment struct {
 	System    string     `yaml:"system" json:"system"`
 	Control   bool       `yaml:"control" json:"control_default"`
 	Regulator string     `yaml:"regulator" json:"regulator,omitempty"`
+	View      string     `yaml:"view" json:"view,omitempty"` // "windows": curtains drawn as a facade (upper row RT, lower row R)
 	Location  string     `yaml:"-" json:"location"`
 	Nodes     []*Node    `yaml:"nodes" json:"nodes"`
 	Covers    *CoverSpec `yaml:"covers" json:"-"`
@@ -471,9 +472,10 @@ func expandCovers(s *Segment) {
 	}
 	for _, gr := range gs {
 		for i := gr.from; i <= gr.to; i++ {
+			// RT = upper row of the window, R = lower row; the codes stay in the ids (and in voice: «закрой RT6»)
 			s.Nodes = append(s.Nodes,
-				&Node{ID: fmt.Sprintf("r%d", i), Name: fmt.Sprintf("R%d", i), Kind: "cover", Driver: s.Covers.Driver, Ref: fmt.Sprintf("cover.r%d", i), Zone: gr.name},
-				&Node{ID: fmt.Sprintf("rt%d", i), Name: fmt.Sprintf("RT%d", i), Kind: "cover", Driver: s.Covers.Driver, Ref: fmt.Sprintf("cover.rt%d", i), Zone: gr.name},
+				&Node{ID: fmt.Sprintf("rt%d", i), Name: fmt.Sprintf("Верх %d", i), Kind: "cover", Driver: s.Covers.Driver, Ref: fmt.Sprintf("cover.rt%d", i), Zone: gr.name},
+				&Node{ID: fmt.Sprintf("r%d", i), Name: fmt.Sprintf("Низ %d", i), Kind: "cover", Driver: s.Covers.Driver, Ref: fmt.Sprintf("cover.r%d", i), Zone: gr.name},
 			)
 		}
 	}

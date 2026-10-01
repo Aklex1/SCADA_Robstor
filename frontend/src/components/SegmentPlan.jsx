@@ -166,6 +166,19 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
                   data-seg={segment.full_id} data-zone={z.name}
                   x={z.x + 1} y={z.y + 1} width={z.w - 2} height={z.h - 2} rx="14" />
                 {z.name && <text className="zone-title" x={z.x + PAD} y={z.y + 27} pointerEvents="none">{z.name}</text>}
+                {z.name && !z.temp && !editing && segment.system === "lighting" && z.tiles.filter((n) => n.kind === "light").length > 1 && (() => {
+                  // whole zone on/off («Проектировщики: вкл / выкл»), like the group buttons in HA
+                  const ids = z.tiles.filter((n) => n.kind === "light" && !modes[n.full_id]).map((n) => n.full_id);
+                  const ok = ids.length > 0 && can(user, "user") && canSys(user, segment.system) && control[segment.full_id];
+                  const btn = (label, action, dx) => (
+                    <g className={"zone-btn" + (ok ? "" : " disabled")} role="button" onClick={() => ok && ids.forEach((id) => act.command(id, action))}>
+                      <title>{ok ? `${z.name}: ${label} всё` : "недоступно (нет прав, «Авто» или только наблюдение)"}</title>
+                      <rect x={z.x + z.w - PAD - dx} y={z.y + 10} width="46" height="24" rx="8" />
+                      <text x={z.x + z.w - PAD - dx + 23} y={z.y + 26} textAnchor="middle">{label}</text>
+                    </g>
+                  );
+                  return <>{btn("вкл", "on", 100)}{btn("выкл", "off", 48)}</>;
+                })()}
                 {z.temp && (
                   <g className="node" onClick={() => onSelect(z.temp.full_id)} role="button" tabIndex={0}>
                     <text className={"zone-temp" + (stale ? " stale" : "")} x={z.stacked ? z.x + PAD : z.x + z.w - PAD}
