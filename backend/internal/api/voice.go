@@ -186,6 +186,8 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			"«поставь приток на семьдесят процентов», «какая температура в ресторане», «что включено на кухне», «какая температура на улице». Если "+gw(cfg, "ошиблась", "ошибся")+" — скажите «отмени последнюю команду»."
 	case in.Action == "unknown":
 		rep.Say = "Команда не распозналась, повторите, пожалуйста."
+	case in.Action == "joke":
+		rep.OK, rep.Say = true, nextJoke(actor(r).User)
 	case in.Action == "undo":
 		voicePending.take(actor(r).User)
 		rep = a.voiceUndoLast(r, sc, cfg, name)
@@ -265,7 +267,18 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		verb := map[string]string{"on": "Включить", "off": "Выключить", "open": "Открыть", "close": "Закрыть", "stop": "Остановить",
 			"set_speed": fmt.Sprintf("Поставить скорость %.0f%% —", in.Value), "set_temperature": fmt.Sprintf("Поставить %.0f градусов —", in.Value)}[in.Action]
 		what := fmt.Sprintf("%d %s", len(in.Targets), devicesWord(len(in.Targets)))
+		zone, oneZone := "", true // all of them curtains of one zone: «шторы в зоне «Разработчики»»
+		for i, id := range in.Targets {
+			n := p.Nodes[id]
+			if n == nil || (n.Kind != "cover" && n.Kind != "action") || n.Zone == "" || (i > 0 && n.Zone != zone) {
+				oneZone = false
+				break
+			}
+			zone = n.Zone
+		}
 		switch {
+		case oneZone && zone != "":
+			what = "шторы в зоне «" + zone + "»"
 		case p.Segments[in.Segment] != nil:
 			what = "раздел «" + p.Segments[in.Segment].Name + "»"
 		case in.Location != "" && p.Locations[in.Location] != nil:

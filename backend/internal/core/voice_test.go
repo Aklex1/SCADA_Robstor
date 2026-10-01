@@ -46,6 +46,8 @@ func TestParseVoice(t *testing.T) {
 		{"верни как было", "undo", nil, 0, 0},
 		{"отмена", "undo", nil, 0, 0},
 		{"Искра да", "yes", nil, 0, 0},
+		{"Искра пошути", "joke", nil, 0, 0},
+		{"расскажи анекдот", "joke", nil, 0, 0},
 		{"Включи лампы Александр и Антон", "on", []string{"office.devs.d14", "office.devs.d16"}, 0, 0},
 		{"выключи Икром, Никиту и зеркало", "off", []string{"office.devs.d13", "office.devs.d15", "office.light.zerkalo"}, 0, 0},
 		{"включи линию 1 и линию 10", "on", []string{"office.light.l1", "office.light.l10"}, 0, 0},

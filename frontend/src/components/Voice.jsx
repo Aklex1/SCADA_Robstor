@@ -283,7 +283,7 @@ export default function VoiceAssistant() {
     // phrase; a phrase that has not changed for QUIET ms is taken at once; taken pieces are consumed.
     // A phrase without an action («освещение разработчики» … pause) is kept until «…включи» comes.
     const QUIET = 700;
-    const VERB_RE = /(включ|выключ|отключ|зажг|погас|потуш|запуст|откр|закр|подним|опуст|останов|стоп|постав|установ|выстав|сдела|измен|какая|какой|сколько|что|отмен|верни|^\s*да|^\s*нет|помощ|помоги|умееш|можешь|команд|подтвержд|выполня|давай|конечно|не надо|отстав)/i;
+    const VERB_RE = /(включ|выключ|отключ|зажг|погас|потуш|запуст|откр|закр|подним|опуст|останов|стоп|постав|установ|выстав|сдела|измен|какая|какой|сколько|что|отмен|верни|^\s*да|^\s*нет|помощ|помоги|умееш|можешь|команд|подтвержд|выполня|давай|конечно|не надо|отстав|пошут|шут|анекдот|развесел|рассмеш|температур|градус)/i;
     let base = 0, len = 0, quietTimer = null, sentText = "";
     // the name anywhere in the phrase; the command is what follows it
     const splitWake = (text) => {

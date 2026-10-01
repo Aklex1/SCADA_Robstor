@@ -141,7 +141,7 @@ floors:
             name: Шторы офиса
             system: curtains
             control: false
-            covers: {driver: "ha:office", groups: {"Lounge": [6, 10], "Архитекторы": [11, 13], "Проектировщики": [14, 19], "Проектировщики-2": [20, 28]}}
+            covers: {driver: "ha:office", groups: {"Разработчики": [1, 5], "Lounge": [6, 10], "Архитекторы": [11, 13], "Проектировщики": [14, 19], "Проектировщики-2": [20, 28]}}
           - id: security
             name: Security
             system: curtains

@@ -38,7 +38,7 @@ func WakeForms(name string) []string {
 }
 
 type VoiceIntent struct {
-	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | undo | yes | no | unknown
+	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | undo | yes | no | joke | unknown
 	Value     float64  `json:"value,omitempty"`
 	Targets   []string `json:"targets,omitempty"`   // node ids
 	Ambiguous []string `json:"ambiguous,omitempty"` // node ids when the name is not unique
@@ -69,11 +69,20 @@ var (
 	numRe   = regexp.MustCompile(`^\d+([.,]\d+)?$`)
 )
 
+// Latin device codes as speech recognition writes them: «р 6», «эр 6», «R 6» -> r6; «рт 6», «эр тэ 6» -> rt6
+var (
+	rtCodeRe = regexp.MustCompile(`(^|\s)(rt|рт|эртэ|эр тэ|р т|r t)\s?(\d+)`)
+	rCodeRe  = regexp.MustCompile(`(^|\s)(r|р|эр)\s?(\d+)`)
+)
+
 func normPhrase(s string) string {
 	s = strings.ToLower(strings.ReplaceAll(s, "ё", "е"))
 	s = punctRe.ReplaceAllString(s, " ")
-	s = strings.NewReplacer(",", " ", "%", " процентов ").Replace(s)
-	return spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
+	s = strings.NewReplacer(",", " ", "%", " процентов ", "лаундж", "lounge", "лаунж", "lounge", "лаундже", "lounge").Replace(s)
+	s = spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
+	s = rtCodeRe.ReplaceAllString(s, "${1}rt${3}")
+	s = rCodeRe.ReplaceAllString(s, "${1}r${3}")
+	return s
 }
 
 // stripWake removes the assistant's name at the start of the phrase.
@@ -151,6 +160,13 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			return in
 		case words[0] == "нет" || t == "не надо" || t == "не нужно" || hasPrefixAny(words[0], "отстав"):
 			in.Action = "no"
+			return in
+		}
+	}
+	// easter egg: «Искра, пошути», «расскажи анекдот», «развесели»
+	for _, w := range words {
+		if hasPrefixAny(w, "пошут", "шутк", "шути", "анекдот", "развесел", "рассмеш") {
+			in.Action = "joke"
 			return in
 		}
 	}
@@ -248,14 +264,29 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			}
 		}
 	}
-	// a word that is part of some device name stays a device word
+	// a word that is part of some device name stays a device word (zones don't count: «разработчики»
+	// is both a curtain zone and the lighting section)
 	deviceWord := func(s string) bool {
 		for _, n := range nodes {
+			n.Zone = ""
 			if matchScore([]string{s}, n) > 0 {
 				return true
 			}
 		}
 		return false
+	}
+	// «шторы …» looks among curtain sections only, other phrases among the rest
+	curtainPhrase := false
+	for _, w := range words {
+		if hasPrefixAny(w, "штор", "жалюз", "рулон", "портьер", "занавес") {
+			curtainPhrase = true
+		}
+	}
+	segCurtain := map[string]bool{}
+	for _, n := range nodes {
+		if n.Segment != "" {
+			segCurtain[n.Segment] = hasCurtainWord(n.SegmentName)
+		}
 	}
 	var segHits []string
 	var rest []string
@@ -285,8 +316,16 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			}
 		}
 		if ids := matchSeg(s, segStems); len(ids) > 0 && !deviceWord(s) {
-			segHits = append(segHits, ids...)
-			continue
+			var keep []string
+			for _, id := range ids {
+				if segCurtain[id] == curtainPhrase {
+					keep = append(keep, id)
+				}
+			}
+			if len(keep) > 0 {
+				segHits = append(segHits, keep...)
+				continue
+			}
 		}
 		rest = append(rest, s)
 	}
@@ -391,10 +430,22 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			if n.System != "curtains" || (n.Kind != "cover" && n.Kind != "action") || (named && !hasCurtainWord(n.SegmentName)) {
 				continue
 			}
-			if len(target) > 0 && matchScore(target, n) == 0 {
-				continue
-			}
 			cs = append(cs, n)
+		}
+		if len(target) > 0 { // «штору lounge r6»: the best matching curtains only
+			best := 0
+			for _, n := range cs {
+				if sc := matchScore(target, n); sc > best {
+					best = sc
+				}
+			}
+			var bestCs []VoiceNode
+			for _, n := range cs {
+				if best > 0 && matchScore(target, n) == best {
+					bestCs = append(bestCs, n)
+				}
+			}
+			cs = bestCs
 		}
 		// group buttons («Все портьеры», «Все рулонные») instead of each curtain's up/down buttons
 		var groups []VoiceNode
@@ -406,13 +457,11 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		if len(groups) > 0 && len(target) == 0 {
 			cs = groups
 		}
-		if len(cs) > 0 {
-			for _, n := range cs {
-				in.Targets = append(in.Targets, n.ID)
-			}
-			in.All = true
-			return in
+		for _, n := range cs {
+			in.Targets = append(in.Targets, n.ID)
 		}
+		in.All = len(cs) > 1
+		return in // a phrase about curtains never falls through to lamps («штору 6» is not «линия 6»)
 	}
 	// "весь свет (в офисе)" / "свет в офисе" without a name
 	if lightWord && (in.All || len(target) == 0) {
