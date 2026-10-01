@@ -258,7 +258,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		default:
 			rep.OK, rep.Say = true, fmt.Sprintf("Включено %d: %s и другие.", len(on), strings.Join(on[:8], ", "))
 		}
-	case len(in.Targets) > massConfirm && controlAction[in.Action]:
+	case (len(in.Targets) > massConfirm || in.Unsure) && controlAction[in.Action]:
 		// mass command: ask first, execute on «да» (within 30 s)
 		voicePending.put(actor(r).User, in)
 		// ask by the section / location name, without listing the devices

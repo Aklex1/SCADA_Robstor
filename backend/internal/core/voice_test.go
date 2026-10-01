@@ -48,6 +48,8 @@ func TestParseVoice(t *testing.T) {
 		{"включи облака", "on", []string{"office.light.cloud_l", "office.light.cloud_r"}, 0, 0},
 		{"включи облако левое", "on", []string{"office.light.cloud_l"}, 0, 0},
 		{"Включи освещение разработчики все лампы", "on", []string{"office.devs.d14", "office.devs.d15"}, 0, 0},
+		{"включи просвещение разработчики", "on", []string{"office.devs.d14", "office.devs.d15"}, 0, 0},
+		{"выключи пожалуйста свет у разработчиков сейчас", "off", []string{"office.devs.d14", "office.devs.d15"}, 0, 0},
 		{"выключи разработчиков", "off", []string{"office.devs.d14", "office.devs.d15"}, 0, 0},
 		{"включи Александра", "on", []string{"office.devs.d14"}, 0, 0},
 		{"выключи свет в кафе", "off", []string{"cafe.light.circle"}, 0, 0},

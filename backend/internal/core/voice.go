@@ -44,6 +44,7 @@ type VoiceIntent struct {
 	Ambiguous []string `json:"ambiguous,omitempty"` // node ids when the name is not unique
 	Location  string   `json:"location,omitempty"`
 	Segment   string   `json:"segment,omitempty"` // a section named in the phrase («освещение разработчики»)
+	Unsure    bool     `json:"unsure,omitempty"`  // some words were not understood: ask before executing
 	All       bool     `json:"all,omitempty"`
 	Text      string   `json:"text"` // normalized phrase
 }
@@ -58,7 +59,7 @@ type VoiceNode struct {
 
 // generic words of section names: they say what, not which («Освещение Robstor разработчики» -> «разработчики»)
 func genericSegWord(s string) bool {
-	return len([]rune(s)) < 4 || hasPrefixAny(s, "освещ", "свет", "ламп", "климат", "вентил", "отоплен", "кондиц", "штор", "жалюз",
+	return len([]rune(s)) < 4 || hasPrefixAny(s, "освещ", "просвещ", "свет", "ламп", "климат", "вентил", "отоплен", "кондиц", "штор", "жалюз",
 		"robstor", "робстор", "систем", "прибор", "устройств", "питан")
 }
 
@@ -260,7 +261,7 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 			continue
 		}
 		a, b := words[i], words[i+1]
-		if prepositions[a] || prepositions[b] || hasPrefixAny(a, "свет", "освещ", "ламп") || hasPrefixAny(b, "свет", "освещ", "ламп") {
+		if prepositions[a] || prepositions[b] || hasPrefixAny(a, "свет", "освещ", "просвещ", "ламп") || hasPrefixAny(b, "свет", "освещ", "просвещ", "ламп") {
 			continue
 		}
 		if (len([]rune(a)) <= 3 || len([]rune(b)) <= 3) && len([]rune(a+b)) >= 5 {
@@ -304,7 +305,7 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	lightWord := false
 	var target []string
 	for _, s := range rest {
-		if hasPrefixAny(s, "свет", "освещ", "ламп", "люстр") {
+		if hasPrefixAny(s, "свет", "освещ", "просвещ", "ламп", "люстр") { // «просвещение»: misheard «освещение»
 			lightWord = true
 			continue
 		}
@@ -348,6 +349,17 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		return in
 	}
 	// a section without a device name: everything controllable in it («выключи разработчиков»)
+	if in.Segment != "" && len(target) > 0 { // leftover words that name nothing in the section (misheard) are dropped
+		hit := false
+		for _, n := range pool {
+			if matchScore(target, n) > 0 || matchScore(joined2, n) > 0 {
+				hit = true
+			}
+		}
+		if !hit {
+			target, in.Unsure = nil, true
+		}
+	}
 	if in.Segment != "" && len(target) == 0 && !lightWord {
 		for _, n := range pool {
 			if n.Kind != "sensor" && n.Kind != "power" {
