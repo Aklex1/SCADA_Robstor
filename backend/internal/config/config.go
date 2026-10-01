@@ -76,7 +76,9 @@ type RoomPlan struct {
 	Furniture [][4]float64          `yaml:"furniture" json:"furniture,omitempty"`
 	Green     [][4]float64          `yaml:"green" json:"green,omitempty"`
 	Labels    []PlanLabel           `yaml:"labels" json:"labels,omitempty"`
-	Lamps     map[string][4]float64 `yaml:"lamps" json:"lamps"` // node id in this segment -> light bar x, y, w, h
+	Lamps     map[string][4]float64 `yaml:"lamps" json:"lamps"` // node id in this segment -> light x, y, w, h
+	Shapes    map[string]string     `yaml:"shapes" json:"shapes,omitempty"`   // lamp look: bar (default) | cloud | dots
+	Outline   [][2]float64          `yaml:"outline" json:"outline,omitempty"` // room contour (polygon); default = the view rectangle
 }
 
 type PlanWindow struct {

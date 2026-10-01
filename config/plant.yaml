@@ -124,6 +124,22 @@ floors:
                   l10: [734, 313, 35, 255]
                   l11: [123, 719, 255, 35]
                   l12: [123, 557, 255, 35]
+              # Lounge, from the on-site sketch (2026-10-01): windows on ул. Аэропорт at the top, L-shaped room,
+              # two clouds, the spots in the middle, the plotter desk bottom left, the mirror on the wall of the recess
+              - title: Lounge
+                view: [0, 0, 640, 960]
+                outline: [[25, 75], [595, 75], [595, 935], [370, 935], [370, 710], [25, 710]]
+                windows:
+                  - {rect: [25, 45, 570, 30], street: Аэропорт}
+                furniture: [[30, 640, 195, 66]]
+                labels: [{text: плоттер, at: [128, 694]}]
+                lamps:
+                  cloud_left: [70, 120, 175, 160]
+                  cloud_center: [235, 100, 185, 195]
+                  spots: [300, 395, 115, 115]
+                  plotter: [48, 652, 160, 18]
+                  mirror: [560, 712, 18, 215]
+                shapes: {cloud_left: cloud, cloud_center: cloud, spots: dots}
             nodes:
               - {id: l1, name: Линия 1, kind: light, driver: "ha:office", zone: Архитекторы, ref: switch.1}
               - {id: l2, name: Линия 2, kind: light, driver: "ha:office", zone: Архитекторы, ref: switch.2}
@@ -163,6 +179,12 @@ floors:
               - {id: d20, name: Линия 20, kind: light, driver: "ha:office", ref: switch.20}
               - {id: d21, name: Линия 21, kind: light, driver: "ha:office", ref: switch.21}
               - {id: d22, name: Алексей, kind: light, driver: "ha:office", ref: switch.22}
+          # decorative clouds (Облако левое / центр / правое) are moved here by device overrides (ids stay office.light.*)
+          - id: clouds
+            name: Облака
+            system: lighting
+            control: true
+            nodes: []
           - id: blinds
             name: Шторы офиса
             system: curtains

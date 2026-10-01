@@ -561,8 +561,8 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .rp-grid { fill: none; stroke: var(--border); stroke-width: 2; opacity: .5; }
 .rp-window { fill: color-mix(in srgb, var(--blue) 24%, var(--tile)); stroke: color-mix(in srgb, var(--blue) 45%, var(--border)); stroke-width: 3; }
 .rp-mullion { stroke: color-mix(in srgb, var(--blue) 50%, var(--border)); stroke-width: 4; }
-.rp-street { fill: var(--text); font-size: 34px; font-weight: 600; opacity: .85; }
-.rp-area { fill: var(--muted); font-size: 40px; font-weight: 600; letter-spacing: .5px; }
+.rp-street { fill: var(--text); font-weight: 600; opacity: .85; }
+.rp-area { fill: var(--muted); font-weight: 600; letter-spacing: .5px; }
 .rp-green { fill: color-mix(in srgb, var(--green) 32%, var(--tile)); }
 .rp-furn { fill: var(--room); stroke: var(--border2); stroke-width: 3; }
 .rp-seat { fill: var(--tile); stroke: var(--border2); stroke-width: 3; }
@@ -572,9 +572,15 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .rp-lamp { cursor: pointer; }
 .rp-hit { fill: transparent; }
 .rp-bar { fill: var(--faint); stroke: var(--border2); stroke-width: 3; }
-.rp-lamp-label { fill: var(--muted); font-size: 34px; font-weight: 700; }
+.rp-lamp-label { fill: var(--muted); font-weight: 700; }
 .rp-lamp.on .rp-bar { fill: #ffc94d; stroke: #ffe3a1; filter: drop-shadow(0 0 14px rgba(255, 201, 77, .9)); }
 .rp-lamp.on .rp-lamp-label { fill: #ffd77a; }
 .rp-lamp.offline .rp-bar { stroke-dasharray: 10 8; opacity: .55; }
 .rp-lamp:hover .rp-hit, .rp-lamp.selected .rp-hit { fill: color-mix(in srgb, var(--blue) 18%, transparent); stroke: var(--blue); stroke-width: 4; }
 :root[data-theme="light"] .rp-pool { mix-blend-mode: multiply; }
+.rp-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; margin-bottom: 10px; }
+.rp-row .rp { margin-bottom: 0; height: 100%; align-content: start; }
+.rp-outline { stroke: var(--border2); stroke-width: 4; }
+.rp-cloud { vector-effect: non-scaling-stroke; }
+.rp-lamp-label.inside { fill: var(--text); }
+.rp-lamp.on .rp-lamp-label.inside { fill: #3a2a00; }
