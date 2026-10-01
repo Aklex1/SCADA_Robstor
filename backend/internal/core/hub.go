@@ -61,9 +61,10 @@ type Hub struct {
 	drivers      map[string]drivers.Driver
 	driverOnline map[string]bool
 	driverSince  map[string]time.Time
-	byRef        map[string][]string // "driver|ref" -> node ids
-	composite    map[string][]string // "driver|ref" -> composite node ids (state_refs)
-	refVals      map[string]string   // last value of composite member refs
+	driverLost   map[string]time.Time // controller connection lost at (cleared when back)
+	byRef        map[string][]string  // "driver|ref" -> node ids
+	composite    map[string][]string  // "driver|ref" -> composite node ids (state_refs)
+	refVals      map[string]string    // last value of composite member refs
 	sinks        map[string]drivers.Sink
 	runCtx       context.Context
 	cancels      map[string]context.CancelFunc
@@ -82,7 +83,7 @@ type Hub struct {
 func NewHub(p *config.Plant, st *store.Store, log *slog.Logger) *Hub {
 	h := &Hub{Store: st, log: log,
 		states: map[string]*NodeState{}, modes: map[string]bool{}, control: map[string]bool{},
-		drivers: map[string]drivers.Driver{}, driverOnline: map[string]bool{}, driverSince: map[string]time.Time{},
+		drivers: map[string]drivers.Driver{}, driverOnline: map[string]bool{}, driverSince: map[string]time.Time{}, driverLost: map[string]time.Time{},
 		subs: map[chan Event]struct{}{}, rtStarts: map[string]int{}, rtLast: time.Now(),
 		refVals: map[string]string{}, sinks: map[string]drivers.Sink{},
 		cancels: map[string]context.CancelFunc{}, titles: map[string]string{}}
@@ -447,11 +448,35 @@ func (h *Hub) setDriverOnline(name string, on bool) {
 		h.mu.Unlock()
 		return
 	}
+	var was time.Time
+	if on {
+		was = h.driverLost[name] // a real loss of an established connection (not the first connect)
+		delete(h.driverLost, name)
+	} else if h.driverOnline[name] {
+		h.driverLost[name] = time.Now()
+	}
 	h.driverOnline[name] = on
 	h.driverSince[name] = time.Now()
 	h.mu.Unlock()
 	h.log.Info("driver", "name", name, "online", on)
 	h.Publish(Event{Type: "driver", Data: map[string]any{"name": name, "online": on}})
+	// every break of a controller connection goes to the journal (short reboots never become alarms);
+	// used by the voice «Сводка 24 часа»
+	if on && !was.IsZero() {
+		gap := time.Since(was).Round(time.Second)
+		h.Journal(context.Background(), store.JournalEntry{Level: "warning", Category: "system", Source: "system", NodeID: "driver:" + name,
+			Message: fmt.Sprintf("Контроллер «%s»: связь восстановлена, перерыв %s (с %s)", h.DriverTitle(name), ruDuration(gap), was.Format("15:04"))})
+	}
+}
+
+func ruDuration(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%d с", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%d мин", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%d ч %d мин", int(d.Hours()), int(d.Minutes())%60)
 }
 
 type Snapshot struct {

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
+	"time"
 
 	"scada/internal/auth"
 	"scada/internal/core"
@@ -13,39 +15,76 @@ import (
 	"scada/internal/store"
 )
 
-// Voice assistant «Робин». Global switch (admin «Настройки») + per-user permission (users.voice).
-// The browser recognizes speech and speaks the answer; here the phrase is parsed, rights are
-// checked and the command is executed with the user's own rights (source "voice").
+// Voice assistant (default «Искра»). Global switch, name and voice in admin «Настройки» + per-user
+// permission (users.voice). The browser recognizes speech and speaks the answer; here the phrase is
+// parsed, rights are checked and the command is executed with the user's own rights (source "voice").
 
 type voiceSettings struct {
-	Enabled bool `json:"enabled"`
+	Enabled bool    `json:"enabled"`
+	Name    string  `json:"name"`   // assistant's name = the wake word
+	Gender  string  `json:"gender"` // female | male — voice and grammar of the answers
+	Voice   string  `json:"voice"`  // preferred browser voice name (e.g. "Microsoft Svetlana Online"); "" = best of the gender
+	Rate    float64 `json:"rate"`   // speech rate 0.7…1.3
 }
 
 func (a *API) voiceCfg(ctx context.Context) voiceSettings {
-	var v voiceSettings
+	v := voiceSettings{Name: core.VoiceName, Gender: "female", Rate: 1}
 	_, _ = a.Store.GetSetting(ctx, "voice", &v)
+	if strings.TrimSpace(v.Name) == "" {
+		v.Name = core.VoiceName
+	}
+	if v.Gender != "male" {
+		v.Gender = "female"
+	}
+	if v.Rate < 0.7 || v.Rate > 1.3 {
+		v.Rate = 1
+	}
 	return v
+}
+
+// gw: the word in the assistant's grammatical gender («включила» / «включил»).
+func gw(cfg voiceSettings, female, male string) string {
+	if cfg.Gender == "male" {
+		return male
+	}
+	return female
 }
 
 func (a *API) voiceGet(w http.ResponseWriter, r *http.Request) {
 	sc := a.scopeOf(r)
 	cfg := a.voiceCfg(r.Context())
 	writeJSON(w, 200, map[string]any{"enabled": cfg.Enabled, "allowed": cfg.Enabled && sc.user.Voice && sc.user.Role != auth.Viewer,
-		"user_voice": sc.user.Voice, "name": core.VoiceName})
+		"user_voice": sc.user.Voice, "name": cfg.Name, "gender": cfg.Gender, "voice": cfg.Voice, "rate": cfg.Rate,
+		"summary": sc.user.Role == auth.Admin})
 }
 
 func (a *API) voiceSave(w http.ResponseWriter, r *http.Request) {
-	var v voiceSettings
+	v := a.voiceCfg(r.Context())
 	if decode(r, &v) != nil {
 		fail(w, 400, "неверный запрос")
 		return
+	}
+	v.Name = strings.TrimSpace(v.Name)
+	if n := []rune(v.Name); len(n) < 2 || len(n) > 20 || !nameRe.MatchString(v.Name) {
+		fail(w, 400, "имя помощника: 2…20 букв")
+		return
+	}
+	if v.Gender != "male" {
+		v.Gender = "female"
+	}
+	if len(v.Voice) > 120 {
+		v.Voice = ""
+	}
+	if v.Rate < 0.7 || v.Rate > 1.3 {
+		v.Rate = 1
 	}
 	if err := a.Store.SetSetting(r.Context(), "voice", v, actor(r).User); err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
 	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "warning", Category: "config", Username: actor(r).User, Source: "ui",
-		Message: map[bool]string{true: "Голосовой помощник «Робин» включён", false: "Голосовой помощник «Робин» выключен"}[v.Enabled]})
+		Message: fmt.Sprintf("Голосовой помощник «%s» %s, голос: %s %s", v.Name, map[bool]string{true: "включён", false: "выключен"}[v.Enabled],
+			map[string]string{"female": "женский", "male": "мужской"}[v.Gender], v.Voice)})
 	writeJSON(w, 200, v)
 }
 
@@ -63,7 +102,8 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc := a.scopeOf(r)
-	if !a.voiceCfg(r.Context()).Enabled {
+	cfg := a.voiceCfg(r.Context())
+	if !cfg.Enabled {
 		fail(w, 403, "голосовое управление выключено администратором")
 		return
 	}
@@ -101,7 +141,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		}
 		nodes = mine
 	}
-	in := core.ParseVoice(req.Text, nodes)
+	in := core.ParseVoice(req.Text, nodes, core.WakeForms(cfg.Name))
 	rep := voiceReply{Intent: in}
 	name := func(id string) string {
 		if al := aliases[id]; al != "" {
@@ -114,10 +154,10 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case in.Action == "help":
-		rep.OK, rep.Say = true, "Скажите, например: «Робин, включи свет в переговорной», «выключи весь свет в офисе», «открой штору один», "+
+		rep.OK, rep.Say = true, "Скажите, например: «"+cfg.Name+", включи свет в переговорной», «выключи весь свет в офисе», «открой штору один», "+
 			"«поставь приток на семьдесят процентов», «какая температура в ресторане», «что включено на кухне»."
 	case in.Action == "unknown":
-		rep.Say = "Команда не распознана. Скажите «Робин, что ты умеешь» — будет подсказка."
+		rep.Say = "Команда не распозналась, повторите, пожалуйста."
 	case len(in.Ambiguous) > 0:
 		var names []string
 		for i, id := range in.Ambiguous {
@@ -129,7 +169,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		}
 		rep.Say = "Уточните, какой: " + strings.Join(names, ", ") + "?"
 	case len(in.Targets) == 0:
-		rep.Say = "Такой прибор не найден среди доступных вам."
+		rep.Say = gw(cfg, "Не нашла", "Не нашёл") + " такой прибор среди доступных вам. Повторите, пожалуйста."
 	case in.Action == "query_temp":
 		var parts []string
 		for _, id := range in.Targets {
@@ -166,16 +206,16 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			rep.OK, rep.Say = true, fmt.Sprintf("Включено %d: %s и другие.", len(on), strings.Join(on[:8], ", "))
 		}
 	default:
-		rep = a.voiceExecute(r, sc, in, name)
+		rep = a.voiceExecute(r, sc, cfg, in, name)
 	}
 	if rep.Say != "" {
 		a.Hub.Journal(r.Context(), store.JournalEntry{Category: "command", Username: actor(r).User, Source: "voice",
-			Message: fmt.Sprintf("Робин: «%s» → %s", strings.TrimSpace(req.Text), rep.Say)})
+			Message: fmt.Sprintf("%s: «%s» → %s", cfg.Name, strings.TrimSpace(req.Text), rep.Say)})
 	}
 	writeJSON(w, 200, rep)
 }
 
-func (a *API) voiceExecute(r *http.Request, sc scope, in core.VoiceIntent, name func(string) string) voiceReply {
+func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core.VoiceIntent, name func(string) string) voiceReply {
 	rep := voiceReply{Intent: in}
 	p := a.Hub.P()
 	act := actor(r)
@@ -255,8 +295,9 @@ func (a *API) voiceExecute(r *http.Request, sc scope, in core.VoiceIntent, name 
 		}
 		done = append(done, name(id))
 	}
-	verb := map[string]string{"on": "Включено", "off": "Выключено", "open": "Открывается", "close": "Закрывается", "stop": "Остановлено",
-		"set_speed": fmt.Sprintf("Скорость %.0f%%", in.Value), "set_temperature": fmt.Sprintf("Уставка %.1f°", in.Value)}[in.Action]
+	verb := map[string]string{"on": gw(cfg, "Включила", "Включил"), "off": gw(cfg, "Выключила", "Выключил"), "open": "Открываю", "close": "Закрываю",
+		"stop": gw(cfg, "Остановила", "Остановил"), "set_speed": gw(cfg, "Поставила", "Поставил") + fmt.Sprintf(" скорость %.0f%%", in.Value),
+		"set_temperature": gw(cfg, "Поставила", "Поставил") + fmt.Sprintf(" %.1f градуса", in.Value)}[in.Action]
 	rep.Done = done
 	switch {
 	case len(done) > 0 && len(failed) == 0:
@@ -273,4 +314,119 @@ func (a *API) voiceExecute(r *http.Request, sc scope, in core.VoiceIntent, name 
 		rep.Say = "Не получилось: " + why + "."
 	}
 	return rep
+}
+
+var nameRe = regexp.MustCompile(`^[\p{L}][\p{L}\- ]*$`)
+
+// voiceSummary (admin): spoken report of the last 24 h — serious alarms, controller connection
+// breaks (incl. short reboots) and SCADA restarts.
+func (a *API) voiceSummary(w http.ResponseWriter, r *http.Request) {
+	cfg := a.voiceCfg(r.Context())
+	since := time.Now().Add(-24 * time.Hour)
+	alarms, err := a.Store.AlarmsSince(r.Context(), since)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	hm := func(t time.Time) string { return spokenTime(t.In(a.TZ)) }
+	var lines []string
+	crit, major := 0, 0
+	for _, al := range alarms {
+		if al.Severity != "critical" && al.Severity != "major" {
+			continue
+		}
+		if strings.HasPrefix(al.Code, "driver:") { // told below from the journal (with the duration)
+			continue
+		}
+		if al.Severity == "critical" {
+			crit++
+		} else {
+			major++
+		}
+		l := hm(al.RaisedAt) + " — " + strings.TrimSuffix(al.Message, ".")
+		switch {
+		case al.ClearedAt != nil:
+			l += ", устранено " + hm(*al.ClearedAt)
+		default:
+			l += ", авария ещё активна"
+		}
+		if al.AckedAt == nil {
+			l += ", не квитировано"
+		}
+		lines = append(lines, l)
+	}
+	journal, _ := a.Store.ListJournal(r.Context(), store.JournalFilter{Category: "system", Limit: 500})
+	restarts, breaks := 0, 0
+	for i := len(journal) - 1; i >= 0; i-- {
+		e := journal[i]
+		if e.TS.Before(since) {
+			continue
+		}
+		switch {
+		case strings.Contains(e.Message, "связь восстановлена"):
+			breaks++
+			msg := strings.Replace(e.Message, "Контроллер ", "контроллер ", 1)
+			lines = append(lines, hm(e.TS)+" — "+msg)
+		case e.Message == "SCADA запущена":
+			restarts++
+		}
+	}
+	var say []string
+	if len(lines) == 0 {
+		say = append(say, "За последние сутки серьёзных аварий и перерывов связи с контроллерами не было.")
+	} else {
+		head := "Сводка за сутки."
+		if crit > 0 {
+			head += fmt.Sprintf(" Критических аварий: %d.", crit)
+		}
+		if major > 0 {
+			head += fmt.Sprintf(" Серьёзных: %d.", major)
+		}
+		if breaks > 0 {
+			head += fmt.Sprintf(" Перерывов связи с контроллерами: %d.", breaks)
+		}
+		say = append(say, head)
+		if len(lines) > 12 {
+			say = append(say, strings.Join(lines[len(lines)-12:], ". ")+". И ещё "+fmt.Sprint(len(lines)-12)+" событий в журнале.")
+		} else {
+			say = append(say, strings.Join(lines, ". ")+".")
+		}
+	}
+	if restarts > 1 {
+		say = append(say, fmt.Sprintf("SCADA перезапускалась %d раз — это обновления или перезагрузки сервера.", restarts))
+	}
+	open, _ := a.Store.OpenAlarms(r.Context())
+	unacked := 0
+	for _, al := range open {
+		if al.AckedAt == nil {
+			unacked++
+		}
+	}
+	if unacked > 0 {
+		say = append(say, fmt.Sprintf("Сейчас не квитировано аварий: %d.", unacked))
+	}
+	writeJSON(w, 200, map[string]any{"say": strings.Join(say, " "), "lines": lines, "name": cfg.Name})
+}
+
+// spokenTime: «в 2 часа ночи», «в 17:36».
+func spokenTime(t time.Time) string {
+	h, m := t.Hour(), t.Minute()
+	day := ""
+	if now := time.Now().In(t.Location()); t.YearDay() != now.YearDay() {
+		day = "вчера "
+	}
+	if m == 0 {
+		part := map[bool]string{true: "ночи", false: "дня"}[h < 6]
+		if h >= 6 && h < 12 {
+			part = "утра"
+		} else if h >= 18 {
+			part = "вечера"
+		}
+		hh := h % 12
+		if hh == 0 {
+			hh = 12
+		}
+		return fmt.Sprintf("%sв %d %s %s", day, hh, map[bool]string{true: "час", false: map[bool]string{true: "часа", false: "часов"}[hh >= 2 && hh <= 4]}[hh == 1], part)
+	}
+	return fmt.Sprintf("%sв %d:%02d", day, h, m)
 }

@@ -9,10 +9,33 @@ import (
 	"scada/internal/config"
 )
 
-// Voice assistant «Робин»: parsing of Russian phrases into commands. The browser does speech-to-text
-// (Web Speech API) and speaks the answer; SCADA understands the text, checks rights and executes.
+// Voice assistant (default name «Искра», renamed in «Настройки»): parsing of Russian phrases into commands.
+// The browser does speech-to-text (Web Speech API) and speaks the answer; SCADA understands the text,
+// checks rights and executes.
 
-const VoiceName = "Робин"
+const VoiceName = "Искра"
+
+// WakeForms: the assistant's name in the case forms a phrase may start with («Искра», «Искру», «Робину»…).
+func WakeForms(name string) []string {
+	n := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "ё", "е"))
+	if n == "" {
+		return nil
+	}
+	r := []rune(n)
+	base := string(r[:len(r)-1])
+	out := []string{n}
+	switch r[len(r)-1] {
+	case 'а':
+		out = append(out, base+"ы", base+"е", base+"у", base+"ой", base+"и")
+	case 'я':
+		out = append(out, base+"и", base+"е", base+"ю", base+"ей")
+	case 'й', 'ь':
+		out = append(out, base+"я", base+"ю", base+"е", base+"ем")
+	default:
+		out = append(out, n+"а", n+"у", n+"е", n+"ом")
+	}
+	return out
+}
 
 type VoiceIntent struct {
 	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | unknown
@@ -40,12 +63,17 @@ func normPhrase(s string) string {
 	s = strings.ToLower(strings.ReplaceAll(s, "ё", "е"))
 	s = punctRe.ReplaceAllString(s, " ")
 	s = strings.NewReplacer(",", " ", "%", " процентов ").Replace(s)
-	s = spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
-	// the wake word
-	for _, w := range []string{"робин", "робина", "робину"} {
-		s = strings.TrimSpace(strings.TrimPrefix(s, w+" "))
+	return spaceRe.ReplaceAllString(strings.TrimSpace(s), " ")
+}
+
+// stripWake removes the assistant's name at the start of the phrase.
+func stripWake(s string, wake []string) string {
+	for _, w := range wake {
 		if s == w {
-			s = ""
+			return ""
+		}
+		if strings.HasPrefix(s, w+" ") {
+			return strings.TrimSpace(s[len(w):])
 		}
 	}
 	return s
@@ -89,8 +117,8 @@ var voiceStop = map[string]bool{"в": true, "во": true, "на": true, "и": tr
 	"процентов": true, "процента": true, "процент": true, "градусов": true, "градуса": true, "градус": true, "скорость": true, "скорости": true,
 	"температуру": true, "температура": true, "уставку": true, "режим": true, "сейчас": true, "пж": true, "плиз": true}
 
-func ParseVoice(text string, nodes []VoiceNode) VoiceIntent {
-	t := normPhrase(text)
+func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
+	t := stripWake(normPhrase(text), wake)
 	in := VoiceIntent{Action: "unknown", Text: t}
 	words := strings.Fields(t)
 	if len(words) == 0 {

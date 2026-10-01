@@ -22,9 +22,9 @@ func TestParseVoice(t *testing.T) {
 		value        float64
 		ambiguous    int
 	}{
-		{"Робин, включи линию 1", "on", []string{"office.light.l1"}, 0, 0},
+		{"Искра, включи линию 1", "on", []string{"office.light.l1"}, 0, 0},
 		{"выключи линию 10", "off", []string{"office.light.l10"}, 0, 0},
-		{"Робин выключи свет в переговорной", "off", []string{"restoran.light.peregovornaia"}, 0, 0},
+		{"Искра выключи свет в переговорной", "off", []string{"restoran.light.peregovornaia"}, 0, 0},
 		{"включи мой свет", "on", []string{"office.devs.d13"}, 0, 0},
 		{"поставь приток на 70 процентов", "set_speed", []string{"kitchen.vent.inlet"}, 70, 0},
 		{"выключи весь свет в офисе", "off", []string{"office.light.l1", "office.light.l10", "office.light.zerkalo", "office.devs.d13"}, 0, 0},
@@ -34,7 +34,7 @@ func TestParseVoice(t *testing.T) {
 		{"что ты умеешь", "help", nil, 0, 0},
 	}
 	for _, c := range cases {
-		in := ParseVoice(c.text, vn())
+		in := ParseVoice(c.text, vn(), append(WakeForms("Искра"), WakeForms("Робин")...))
 		if in.Action != c.action {
 			t.Errorf("%q: action %s, want %s", c.text, in.Action, c.action)
 			continue
@@ -51,5 +51,15 @@ func TestParseVoice(t *testing.T) {
 				t.Errorf("%q: targets %v, want %v", c.text, in.Targets, c.targets)
 			}
 		}
+	}
+}
+
+func TestWakeForms(t *testing.T) {
+	in := ParseVoice("Искру прошу выключи линию 10", vn(), WakeForms("Искра"))
+	if in.Action != "off" || len(in.Targets) != 1 {
+		t.Fatalf("%+v", in)
+	}
+	if f := WakeForms("Робин"); f[0] != "робин" || f[1] != "робина" {
+		t.Fatalf("%v", f)
 	}
 }

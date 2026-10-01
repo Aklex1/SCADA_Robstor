@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useStore } from "../store.jsx";
+import { ruVoices, speak } from "../components/Voice.jsx";
 
 const empty = { chat_id: "", name: "", locations: [], can_control: true, notify: true, active: true };
 
@@ -34,26 +35,61 @@ function SecurityCard() {
   );
 }
 
+const MALE_VOICE = /pavel|dmitr|maxim|yuri|artem|boris|nikolai|filipp|male/i;
+
 function VoiceCard() {
   const { toast, dispatch } = useStore();
   const [v, setV] = useState(null);
+  const [voices, setVoices] = useState([]);
   useEffect(() => { api("/api/voice").then(setV).catch(() => {}); }, []);
+  useEffect(() => {
+    const load = () => setVoices(ruVoices());
+    load();
+    try { window.speechSynthesis.onvoiceschanged = load; } catch {}
+  }, []);
   if (!v) return null;
-  const save = async (enabled) => {
-    try { await api("/api/voice", { method: "PUT", body: { enabled } }); const n = await api("/api/voice"); setV(n); dispatch({ type: "voice", data: n }); toast(enabled ? "Робин включён" : "Робин выключен"); }
+  const save = async (patch) => {
+    const body = { enabled: v.enabled, name: v.name, gender: v.gender, voice: v.voice, rate: v.rate, ...patch };
+    try { await api("/api/voice", { method: "PUT", body }); const n = await api("/api/voice"); setV(n); dispatch({ type: "voice", data: n }); toast("Сохранено"); }
     catch (e) { toast(e.message, "error"); }
   };
+  const female = voices.filter((x) => !MALE_VOICE.test(x.name));
+  const male = voices.filter((x) => MALE_VOICE.test(x.name));
+  const list = v.gender === "male" ? male : female;
   return (
     <section className="card" style={{ display: "grid", gap: 12, maxWidth: 760, marginBottom: 18 }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2>Голосовой помощник «Робин»</h2>
-        <input type="checkbox" className="toggle" checked={v.enabled} onChange={(e) => save(e.target.checked)} />
+        <h2>Голосовой помощник «{v.name}»</h2>
+        <input type="checkbox" className="toggle" checked={v.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
+      </div>
+      <div className="form-grid">
+        <label>Имя помощника (на него он откликается)
+          <input key={v.name} defaultValue={v.name} onBlur={(e) => e.target.value.trim() !== v.name && save({ name: e.target.value.trim() })} /></label>
+        <label>Голос
+          <select value={v.gender} onChange={(e) => save({ gender: e.target.value, voice: "" })}>
+            <option value="female">женский</option><option value="male">мужской</option>
+          </select></label>
+        <label>Конкретный голос (из этого браузера)
+          <select value={v.voice} onChange={(e) => save({ voice: e.target.value })}>
+            <option value="">лучший доступный ({v.gender === "male" ? "мужской" : "женский"})</option>
+            {list.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+          </select></label>
+        <label>Скорость речи: {Number(v.rate || 1).toFixed(2)}
+          <input type="range" min="0.7" max="1.3" step="0.05" value={v.rate || 1} onChange={(e) => setV({ ...v, rate: Number(e.target.value) })}
+            onMouseUp={() => save({})} onTouchEnd={() => save({})} /></label>
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        <button onClick={() => speak("Здравствуйте! Я " + v.name + ". Скажите, например: " + v.name + ", включи свет в переговорной.", v)}>▶ Прослушать</button>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {voices.length ? "Русских голосов в этом браузере: " + voices.length + " (женских " + female.length + ", мужских " + male.length + ")." : "Браузер не дал список голосов."}
+        </span>
       </div>
       <div className="hint" style={{ marginTop: 0 }}>
-        Голосовое управление приборами для пользователей, которым оно включено в «Пользователи» (отдельная галочка у каждого).
-        Команды выполняются с правами пользователя: только его локации и системы, только приборы в режиме «Ручной», всё — в журнал (источник «голос»).
-        Распознавание речи — в браузере (Chrome/Edge/Яндекс; используется онлайн-сервис браузера), поэтому SCADA нужно открывать по защищённому адресу
-        <b> https://&lt;адрес&gt;:8443</b> (браузер один раз предупредит о сертификате).
+        Голоса синтеза речи берутся из браузера и системы каждого устройства: в Edge — естественные «Svetlana», «Dariya», «Dmitry» (Online, Natural),
+        в Chrome — «Google русский», в Windows — «Irina», «Pavel». Если выбранного голоса на устройстве нет, берётся лучший голос нужного рода.
+        Голосовое управление получают пользователи с галочкой «голосовое управление» в «Пользователи»; команды выполняются с их правами и пишутся в журнал.
+        Микрофон работает только по защищённому адресу <b>https://&lt;адрес&gt;:8443</b> (на самом ПК SCADA — http://localhost:8090).
+        Кнопка «Сводка 24 часа» видна администраторам системы всегда.
       </div>
     </section>
   );

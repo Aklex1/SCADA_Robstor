@@ -12,7 +12,7 @@ import { AutomationsPage } from "./components/Automations.jsx";
 import Logo from "./components/Logo.jsx";
 import Tour from "./components/Tour.jsx";
 import AlarmPopup from "./components/AlarmPopup.jsx";
-import VoiceButton from "./components/Voice.jsx";
+import VoiceButton from "./components/Voice.jsx"; // voice assistant + admin «Сводка 24 часа»
 import HelpPage from "./pages/Help.jsx";
 
 

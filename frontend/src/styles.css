@@ -421,3 +421,11 @@ input.toggle:disabled { opacity: .5; cursor: default; }
 .voice-answer.bad { border-left-color: var(--red); }
 .voice-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); margin-left: 6px; animation: blink 1s steps(2) infinite; }
 .tablet-mode .voice-fab { width: 72px; height: 72px; }
+.voice-dock { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: flex; gap: 10px; align-items: center; }
+.voice-dock .voice-fab { position: static; }
+.voice-dock.touch { left: 12px; right: 12px; bottom: 12px; justify-content: center; }
+.voice-pill { border-radius: 999px; padding: 12px 18px; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.3); background: var(--panel); }
+.voice-pill.main { background: var(--blue); border-color: var(--blue); color: #fff; flex: 1; max-width: 360px; font-size: 17px; padding: 16px; }
+.voice-pill.main.on { background: var(--red); border-color: var(--red); animation: voicePulse 1.2s ease-in-out infinite; }
+.voice-panel.touch { left: 12px; right: 12px; width: auto; bottom: 84px; }
+.voice-answer ul li { margin: 2px 0; }

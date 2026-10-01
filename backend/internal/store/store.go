@@ -310,6 +310,15 @@ func (s *Store) OpenAlarms(ctx context.Context) ([]Alarm, error) {
 	return pgx.CollectRows(rows, scanAlarm)
 }
 
+// AlarmsSince: alarms raised after t (newest first).
+func (s *Store) AlarmsSince(ctx context.Context, t time.Time) ([]Alarm, error) {
+	rows, err := s.DB.Query(ctx, `SELECT `+alarmCols+` FROM alarms WHERE raised_at >= $1 ORDER BY raised_at`, t)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanAlarm)
+}
+
 func (s *Store) AlarmHistory(ctx context.Context, limit int) ([]Alarm, error) {
 	if limit <= 0 || limit > 2000 {
 		limit = 300

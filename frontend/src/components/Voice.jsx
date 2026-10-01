@@ -1,135 +1,242 @@
-// Voice assistant «Робин»: microphone button (speech-to-text in the browser, Web Speech API, ru-RU),
-// the phrase goes to SCADA (/api/voice/command), the answer is spoken back (speechSynthesis).
-// Two ways: press the button and speak; or «слушать постоянно» — commands start with «Робин».
-import React, { useEffect, useRef, useState } from "react";
+// Voice assistant (default «Искра», name/voice set by the admin). Speech-to-text in the browser
+// (Web Speech API, ru-RU); the phrase goes to SCADA, the answer is spoken with the chosen voice.
+//  - PC: the microphone is requested when SCADA opens; then SCADA listens all the time and reacts
+//    to phrases starting with the assistant's name («Искра, включи свет в переговорной»).
+//  - phone / tablet: a sticky button «Голосовая команда» — press and speak.
+//  - system admin: a sticky button «Сводка 24 часа» — the last day's serious events read aloud.
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { useStore } from "../store.jsx";
 
 const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
-const WAKE = /^(робин|робина|робину)[\s,.!]*/i;
+export const isTouchDevice = () => typeof window !== "undefined" &&
+  (window.matchMedia?.("(pointer: coarse)").matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent));
 
-function speak(text) {
+// case forms of the name, as on the server (WakeForms)
+export function wakeForms(name) {
+  const n = (name || "").toLowerCase().replace(/ё/g, "е").trim();
+  if (!n) return [];
+  const base = n.slice(0, -1), last = n.slice(-1);
+  const extra = last === "а" ? ["ы", "е", "у", "ой", "и"].map((x) => base + x)
+    : last === "я" ? ["и", "е", "ю", "ей"].map((x) => base + x)
+    : "йь".includes(last) ? ["я", "ю", "е", "ем"].map((x) => base + x)
+    : ["а", "у", "е", "ом"].map((x) => n + x);
+  return [n, ...extra];
+}
+
+const FEMALE = /svetlana|dariya|daria|irina|milena|alena|alyona|katya|ekaterina|anna|elena|maria|natalia|polina|google русский|google russian|female|женск/i;
+const MALE = /pavel|dmitr|maxim|yuri|artem|boris|nikolai|filipp|male|мужск/i;
+
+export function ruVoices() {
+  try { return (window.speechSynthesis?.getVoices() || []).filter((v) => /^ru/i.test(v.lang)); } catch { return []; }
+}
+
+export function pickVoice(cfg) {
+  const vs = ruVoices();
+  if (cfg?.voice) {
+    const exact = vs.find((v) => v.name === cfg.voice);
+    if (exact) return exact;
+  }
+  const want = cfg?.gender === "male" ? MALE : FEMALE;
+  const avoid = cfg?.gender === "male" ? FEMALE : MALE;
+  // prefer natural/online voices of the wanted gender
+  return vs.filter((v) => want.test(v.name)).sort((a, b) => /natural|online/i.test(b.name) - /natural|online/i.test(a.name))[0]
+    || vs.find((v) => !avoid.test(v.name)) || vs[0] || null;
+}
+
+export function speak(text, cfg) {
   try {
     if (!window.speechSynthesis || !text) return;
     window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/«|»/g, ""));
+    const u = new SpeechSynthesisUtterance(text.replace(/[«»]/g, ""));
     u.lang = "ru-RU";
-    const ru = window.speechSynthesis.getVoices().find((v) => v.lang?.startsWith("ru"));
-    if (ru) u.voice = ru;
+    const v = pickVoice(cfg);
+    if (v) u.voice = v;
+    u.rate = cfg?.rate || 1;
+    u.pitch = cfg?.gender === "male" ? 0.95 : 1.05;
     window.speechSynthesis.speak(u);
   } catch {}
 }
 
+// «Искра, стоп» — stop talking (handled in the browser, nothing goes to the server)
+const STOP_RE = /^\s*(стоп|хватит|замолчи|молчи|тише|перестань|отмена|достаточно|прекрати)[\s.!]*$/i;
+
+export function stopSpeaking() { try { window.speechSynthesis?.cancel(); } catch {} }
+
 function getPref(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v === "1"; } catch { return d; } }
 function setPref(k, v) { try { localStorage.setItem(k, v ? "1" : "0"); } catch {} }
 
-export default function VoiceButton() {
+export default function VoiceAssistant() {
   const { voice } = useStore();
+  const touch = useMemo(isTouchDevice, []);
+  const secure = window.isSecureContext;
+  const allowed = !!voice?.allowed && !!SR;
+  const name = voice?.name || "Искра";
+  const forms = useMemo(() => wakeForms(name), [name]);
+  const wakeRe = useMemo(() => new RegExp(`^\\s*(${forms.join("|")})[\\s,.!]*`, "i"), [forms]);
+
+  const [panel, setPanel] = useState(false);
   const [listening, setListening] = useState(false);
   const [heard, setHeard] = useState("");
-  const [answer, setAnswer] = useState(null); // {ok, say}
-  const [open, setOpen] = useState(false);
-  const [always, setAlways] = useState(() => getPref("scada.voice.always", false));
-  const [talk, setTalk] = useState(() => getPref("scada.voice.speak", true));
+  const [answer, setAnswer] = useState(null);
+  const [always, setAlways] = useState(() => getPref("scada.voice.always", true)); // PC: listen by the name
+  const [micOK, setMicOK] = useState(null); // null = not asked, true/false
   const rec = useRef(null);
   const alwaysRef = useRef(always);
-  alwaysRef.current = always;
+  alwaysRef.current = always && !touch;
+  const cfgRef = useRef(voice);
+  cfgRef.current = voice;
 
-  const allowed = voice?.allowed;
-  const secure = window.isSecureContext;
+  // voices load asynchronously in Chrome
+  useEffect(() => { try { window.speechSynthesis?.getVoices(); window.speechSynthesis && (window.speechSynthesis.onvoiceschanged = () => {}); } catch {} }, []);
+
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => { // show «Стоп» while the assistant talks
+    const t = setInterval(() => setSpeaking(!!window.speechSynthesis?.speaking), 300);
+    return () => clearInterval(t);
+  }, []);
 
   const send = async (text) => {
     const t = text.trim();
     if (!t) return;
     setHeard(t);
+    if (STOP_RE.test(t)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); return; }
     try {
       const r = await api("/api/voice/command", { method: "POST", body: { text: t } });
       setAnswer(r);
-      if (talk) speak(r.say);
+      speak(r.say, cfgRef.current);
     } catch (e) {
       setAnswer({ ok: false, say: e.message });
-      if (talk) speak(e.message);
+      speak(e.message, cfgRef.current);
     }
   };
 
-  const start = (continuous) => {
+  const listen = (continuous) => {
     if (!SR || !secure) return;
     try { rec.current?.abort(); } catch {}
     const r = new SR();
     r.lang = "ru-RU";
     r.interimResults = true;
     r.continuous = continuous;
-    r.maxAlternatives = 1;
     r.onresult = (e) => {
       const res = e.results[e.results.length - 1];
       const text = res[0].transcript;
-      setHeard(text);
+      if (!continuous || wakeRe.test(text)) setHeard(text);
       if (!res.isFinal) return;
-      if (continuous) {
-        if (WAKE.test(text.trim())) send(text.trim().replace(WAKE, ""));
-      } else {
-        send(text);
+      if (!continuous) { send(text); return; }
+      if (wakeRe.test(text)) {
+        const cmd = text.replace(wakeRe, "");
+        if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); return; }
+        setPanel(true);
+        if (cmd.trim()) send(cmd); else { setAnswer({ ok: true, say: "Слушаю" }); speak("Слушаю", cfgRef.current); }
       }
     };
     r.onend = () => {
       setListening(false);
-      if (continuous && alwaysRef.current) setTimeout(() => start(true), 400); // keep listening
+      if (continuous && alwaysRef.current) setTimeout(() => listen(true), 300);
     };
-    r.onerror = (e) => { if (e.error === "not-allowed") { setAnswer({ ok: false, say: "Браузер запретил доступ к микрофону." }); setAlways(false); } };
+    r.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { setMicOK(false); setAlways(false); }
+    };
     rec.current = r;
     setListening(true);
     try { r.start(); } catch {}
   };
 
+  // PC: ask for the microphone right away, then listen for the name
   useEffect(() => {
-    if (!allowed) return;
-    if (always) start(true);
-    else { try { rec.current?.abort(); } catch {} }
-    return () => { try { rec.current?.abort(); } catch {} };
-  }, [always, allowed]);
+    if (!allowed || !secure || touch) return;
+    let stop = false;
+    navigator.mediaDevices?.getUserMedia({ audio: true }).then((s) => {
+      s.getTracks().forEach((t) => t.stop());
+      if (stop) return;
+      setMicOK(true);
+      if (alwaysRef.current) listen(true);
+    }).catch(() => setMicOK(false));
+    return () => { stop = true; try { rec.current?.abort(); } catch {} };
+  }, [allowed, secure, touch]);
+  useEffect(() => {
+    if (!allowed || touch || !micOK) return;
+    if (always) listen(true); else { try { rec.current?.abort(); } catch {} }
+  }, [always]);
 
-  if (!allowed) return null;
+  const summary = async () => {
+    setPanel(true);
+    setHeard("Сводка за 24 часа");
+    setAnswer({ ok: true, say: "Готовлю сводку…" });
+    try {
+      const r = await api("/api/voice/summary");
+      setAnswer({ ok: true, say: r.say, lines: r.lines });
+      speak(r.say, cfgRef.current);
+    } catch (e) { setAnswer({ ok: false, say: e.message }); }
+  };
 
-  const httpsURL = `https://${location.hostname}:8443${location.pathname}${location.hash}`;
+  const showSummary = !!voice?.summary;
+  if (!allowed && !showSummary) return null;
+  const httpsURL = `https://${location.hostname}:8443/${location.hash}`;
+
   return (
     <>
-      <button className={"voice-fab" + (listening ? " on" : "")} title="Голосовой помощник «Робин»"
-        onClick={() => { setOpen(true); if (secure && SR && !always) start(false); }}>
-        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" /></svg>
-      </button>
-      {open && (
-        <div className="voice-panel" role="dialog" aria-label="Робин">
+      <div className={"voice-dock" + (touch ? " touch" : "")}>
+        {showSummary && (speaking ? (
+          <button className="voice-pill" onClick={stopSpeaking} title={`или скажите «${name}, стоп»`}>■ Стоп</button>
+        ) : (
+          <button className="voice-pill" onClick={summary} title="Озвучить серьёзные события за последние 24 часа">📋 Сводка 24 часа</button>
+        ))}
+        {allowed && (touch ? (
+          <button className={"voice-pill main" + (listening ? " on" : "")} onClick={() => { setPanel(true); secure ? listen(false) : null; }}>
+            🎙 {listening ? "Говорите…" : "Голосовая команда"}
+          </button>
+        ) : (
+          <button className={"voice-fab" + (listening ? " on" : "")} onClick={() => setPanel((p) => !p)}
+            title={listening ? `Слушаю — скажите «${name}, …»` : `Голосовой помощник «${name}»`}>
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" /></svg>
+          </button>
+        ))}
+      </div>
+      {panel && (
+        <div className={"voice-panel" + (touch ? " touch" : "")} role="dialog" aria-label={name}>
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <b>Робин {listening && <span className="voice-dot" />}</b>
-            <button className="ghost" onClick={() => { setOpen(false); if (!always) { try { rec.current?.abort(); } catch {} } }}>✕</button>
+            <b>{name} {listening && <span className="voice-dot" title="микрофон включён" />}</b>
+            <span className="row" style={{ gap: 6 }}>
+              {speaking && <button className="danger" onClick={stopSpeaking} title={`или скажите «${name}, стоп»`}>■ Стоп</button>}
+              <button className="ghost" onClick={() => { stopSpeaking(); setPanel(false); }}>✕</button>
+            </span>
           </div>
-          {!secure ? (
+          {allowed && !secure && (
             <div className="hint" style={{ marginTop: 0 }}>
-              Микрофон работает только по защищённому адресу. Откройте <a href={httpsURL}>{httpsURL}</a> — браузер предупредит о сертификате:
-              «Дополнительно» → «Перейти на сайт». Войти нужно будет заново.
+              Микрофон работает только по защищённому адресу: <a href={httpsURL}>{httpsURL}</a> (браузер один раз предупредит о сертификате —
+              «Дополнительно» → «Перейти на сайт»). На самом ПК SCADA можно открыть <b>http://localhost:8090</b>.
             </div>
-          ) : !SR ? (
-            <div className="hint" style={{ marginTop: 0 }}>Этот браузер не умеет распознавать речь. Используйте Chrome, Edge или Яндекс.Браузер; на телефоне — Chrome.</div>
-          ) : (
-            <>
-              <div className="voice-heard">{heard ? `«${heard}»` : listening ? "Слушаю… скажите команду" : "Нажмите на микрофон и скажите команду"}</div>
-              {answer && <div className={"voice-answer " + (answer.ok ? "ok" : "bad")}>{answer.say}</div>}
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                {!always && <button className="primary" disabled={listening} onClick={() => start(false)}>{listening ? "Слушаю…" : "Говорить"}</button>}
+          )}
+          {allowed && secure && micOK === false && <div className="err">Нет доступа к микрофону: разрешите его в настройках сайта (значок замка в адресной строке).</div>}
+          {allowed && secure && !touch && micOK && (
+            <div className="muted" style={{ fontSize: 12 }}>
+              {always ? <>Слушаю всё время — начинайте команду со слова «<b>{name}</b>», например: «{name}, включи свет в переговорной».</> : "Постоянное прослушивание выключено."}
+            </div>
+          )}
+          <div className="voice-heard">{heard ? `«${heard}»` : touch ? "Нажмите «Голосовая команда» и скажите" : ""}</div>
+          {answer && (
+            <div className={"voice-answer " + (answer.ok ? "ok" : "bad")}>
+              {answer.lines?.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : answer.say}
+            </div>
+          )}
+          {allowed && (
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              {!touch && secure && micOK && (
                 <label className="row" style={{ gap: 6, fontSize: 12 }}>
                   <input type="checkbox" className="toggle" checked={always} onChange={(e) => { setAlways(e.target.checked); setPref("scada.voice.always", e.target.checked); }} />
-                  слушать постоянно (команды начинать со слова «Робин»)
+                  слушать постоянно (по имени «{name}»)
                 </label>
-                <label className="row" style={{ gap: 6, fontSize: 12 }}>
-                  <input type="checkbox" className="toggle" checked={talk} onChange={(e) => { setTalk(e.target.checked); setPref("scada.voice.speak", e.target.checked); }} />
-                  отвечать голосом
-                </label>
-              </div>
-              <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); const t = e.target.elements.q.value; e.target.reset(); send(t); }}>
-                <input name="q" placeholder="или напишите команду" style={{ flex: 1 }} />
-                <button>→</button>
-              </form>
-            </>
+              )}
+              {!touch && secure && micOK && !always && <button className="primary" disabled={listening} onClick={() => listen(false)}>{listening ? "Слушаю…" : "Сказать команду"}</button>}
+            </div>
+          )}
+          {allowed && (
+            <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); const t = e.target.elements.q.value; e.target.reset(); send(t); }}>
+              <input name="q" placeholder="или напишите команду" style={{ flex: 1 }} />
+              <button>→</button>
+            </form>
           )}
         </div>
       )}

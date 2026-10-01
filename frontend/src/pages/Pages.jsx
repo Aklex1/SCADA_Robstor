@@ -7,7 +7,7 @@ const fmt = (ts) => (ts ? new Date(ts).toLocaleString("ru-RU", { day: "2-digit",
 const SEV_RU = { critical: "Критическая", major: "Серьёзная", warning: "Предупреждение", info: "Инфо" };
 const SEV_CLS = { critical: "crit", major: "major", warning: "warning", info: "info" };
 const CAT_RU = { command: "Команда", mode: "Режим", schedule: "Расписание", alarm: "Авария", auth: "Вход", system: "Система", config: "Настройка" };
-const SRC_RU = { ui: "оператор", schedule: "расписание", auto: "автоматика", system: "система", telegram: "Telegram", voice: "голос (Робин)" };
+const SRC_RU = { ui: "оператор", schedule: "расписание", auto: "автоматика", system: "система", telegram: "Telegram", voice: "голос" };
 
 // ---------------------------------------------------------------- Alarms
 export function AlarmsPage() {
@@ -382,8 +382,8 @@ export function UsersPage() {
             )}
             <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />активен</label>
             {form.role !== "viewer" && (
-              <label className="row" style={{ gap: 6 }} title="Голосовые команды помощнику «Робин» (если модуль включён в «Настройках»)">
-                <input type="checkbox" className="toggle" checked={!!form.voice} onChange={(e) => setForm({ ...form, voice: e.target.checked })} />голосовое управление (Робин)
+              <label className="row" style={{ gap: 6 }} title="Голосовые команды помощнику (если модуль включён в «Настройках»)">
+                <input type="checkbox" className="toggle" checked={!!form.voice} onChange={(e) => setForm({ ...form, voice: e.target.checked })} />голосовое управление
               </label>
             )}
           </div>
@@ -443,7 +443,7 @@ export function UsersPage() {
                   {locked(u) && <div><span className="badge crit">заблокирован до {new Date(u.locked_until).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span></div>}
                   {!locked(u) && u.failed_logins > 0 && <div className="muted" style={{ fontSize: 11 }}>неверных попыток: {u.failed_logins}</div>}
                   {u.must_change_pw && <div className="muted" style={{ fontSize: 11 }}>ждёт смены пароля</div>}
-                  {u.voice && <div className="muted" style={{ fontSize: 11 }}>🎙 голос (Робин)</div>}
+                  {u.voice && <div className="muted" style={{ fontSize: 11 }}>🎙 голос</div>}
                 </td>
                 <td>{u.password_set_by ? <><b>{u.password_set_by === u.username ? "сам пользователь" : u.password_set_by}</b>
                   <div className="muted mono">{fmt(u.password_set_at)}</div></> : "—"}</td>
