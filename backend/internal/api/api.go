@@ -23,7 +23,6 @@ import (
 	"scada/internal/config"
 	"scada/internal/core"
 	"scada/internal/drivers"
-	"scada/internal/secret"
 	"scada/internal/store"
 	"scada/internal/telegram"
 )
@@ -39,7 +38,6 @@ type API struct {
 	CtrlBackups *core.CtrlBackups
 	Auth        *auth.Auth
 	Store       *store.Store
-	Box         *secret.Box
 	Log         *slog.Logger
 	WebDir      string
 	TZ          *time.Location

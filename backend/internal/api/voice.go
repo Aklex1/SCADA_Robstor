@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"scada/internal/auth"
@@ -26,11 +27,9 @@ type voiceSettings struct {
 	Gender  string  `json:"gender"` // female | male — voice and grammar of the answers
 	Voice   string  `json:"voice"`  // preferred browser voice name (e.g. "Microsoft Svetlana Online"); "" = best of the gender
 	Rate    float64 `json:"rate"`   // speech rate 0.7…1.3
-	// TTS: "browser" (the device's own voices) or "yandex" (Yandex SpeechKit neural voices, spoken through SCADA)
+	// TTS: "server" (Piper neural voices synthesized by SCADA, voicetts.go) or "browser" (the device's own voices)
 	TTS    string `json:"tts"`
-	YVoice string `json:"yvoice"`              // alena | jane | omazh | filipp | ermil | zahar | madirus
-	YKey   string `json:"yandex_key,omitempty"` // write-only: the API key on save; stored sealed in "voice:yandex_key"
-	HasKey bool   `json:"has_key"`
+	SVoice string `json:"svoice"` // server voice id: irina | denis | dmitri
 }
 
 func (a *API) voiceCfg(ctx context.Context) voiceSettings {
@@ -45,15 +44,12 @@ func (a *API) voiceCfg(ctx context.Context) voiceSettings {
 	if v.Rate < 0.7 || v.Rate > 1.3 {
 		v.Rate = 1
 	}
-	if v.TTS != "yandex" {
-		v.TTS = "browser"
+	if v.TTS != "browser" {
+		v.TTS = "server"
 	}
-	if !yandexVoices[v.YVoice] {
-		v.YVoice = gw(v, "alena", "filipp")
+	if !voiceInstalled(v.SVoice) {
+		v.SVoice = defaultServerVoice(v.Gender)
 	}
-	var sealed string
-	ok, _ := a.Store.GetSetting(ctx, yandexKeySetting, &sealed)
-	v.YKey, v.HasKey = "", ok && sealed != ""
 	return v
 }
 
@@ -70,8 +66,8 @@ func (a *API) voiceGet(w http.ResponseWriter, r *http.Request) {
 	cfg := a.voiceCfg(r.Context())
 	writeJSON(w, 200, map[string]any{"enabled": cfg.Enabled, "allowed": cfg.Enabled && sc.user.Voice && sc.user.Role != auth.Viewer,
 		"user_voice": sc.user.Voice, "name": cfg.Name, "gender": cfg.Gender, "voice": cfg.Voice, "rate": cfg.Rate,
-		"tts": map[bool]string{true: "yandex", false: "browser"}[cfg.TTS == "yandex" && cfg.HasKey], "yvoice": cfg.YVoice, "has_key": cfg.HasKey,
-		"tts_choice": cfg.TTS,
+		"tts": map[bool]string{true: "server", false: "browser"}[cfg.TTS == "server" && cfg.SVoice != ""], "svoice": cfg.SVoice,
+		"tts_choice": cfg.TTS, "server_voices": installedVoices(),
 		"summary": sc.user.Role == auth.Admin})
 }
 
@@ -95,25 +91,12 @@ func (a *API) voiceSave(w http.ResponseWriter, r *http.Request) {
 	if v.Rate < 0.7 || v.Rate > 1.3 {
 		v.Rate = 1
 	}
-	if v.TTS != "yandex" {
-		v.TTS = "browser"
+	if v.TTS != "browser" {
+		v.TTS = "server"
 	}
-	if !yandexVoices[v.YVoice] {
-		v.YVoice = gw(v, "alena", "filipp")
+	if !voiceInstalled(v.SVoice) {
+		v.SVoice = defaultServerVoice(v.Gender)
 	}
-	if k := strings.TrimSpace(v.YKey); k != "" { // a new key: seal and store separately, never echo back
-		sealed, err := a.Box.Seal(k)
-		if err == nil {
-			err = a.Store.SetSetting(r.Context(), yandexKeySetting, sealed, actor(r).User)
-		}
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		v.HasKey = true
-		ttsCache.reset()
-	}
-	v.YKey = ""
 	if err := a.Store.SetSetting(r.Context(), "voice", v, actor(r).User); err != nil {
 		fail(w, 500, err.Error())
 		return
@@ -191,7 +174,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case in.Action == "help":
 		rep.OK, rep.Say = true, "Скажите, например: «"+cfg.Name+", включи свет в переговорной», «выключи весь свет в офисе», «открой штору один», "+
-			"«поставь приток на семьдесят процентов», «какая температура в ресторане», «что включено на кухне»."
+			"«поставь приток на семьдесят процентов», «какая температура в ресторане», «что включено на кухне», «какая температура на улице». Если "+gw(cfg, "ошиблась", "ошибся")+" — скажите «отмени последнюю команду»."
 	case in.Action == "unknown":
 		rep.Say = "Команда не распозналась, повторите, пожалуйста."
 	case len(in.Ambiguous) > 0:
@@ -251,6 +234,8 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		default:
 			rep.OK, rep.Say = true, fmt.Sprintf("Включено %d: %s и другие.", len(on), strings.Join(on[:8], ", "))
 		}
+	case in.Action == "undo":
+		rep = a.voiceUndoLast(r, sc, cfg, name)
 	default:
 		rep = a.voiceExecute(r, sc, cfg, in, name)
 	}
@@ -267,6 +252,7 @@ func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core
 	act := actor(r)
 	act.Source = "voice"
 	var done, failed, already []string
+	var undo []undoItem
 	why := ""
 	for _, id := range in.Targets {
 		n := p.Nodes[id]
@@ -335,6 +321,7 @@ func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core
 				continue
 			}
 		}
+		prev, hadPrev := a.Hub.State(id)
 		if err := a.Hub.Command(r.Context(), act, id, cmd); err != nil {
 			failed = append(failed, name(id))
 			switch {
@@ -350,6 +337,16 @@ func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core
 			continue
 		}
 		done = append(done, name(id))
+		if hadPrev {
+			if back, ok := undoCommand(n.Kind, prev); ok {
+				undo = append(undo, undoItem{ID: id, Cmd: back})
+			}
+		}
+	}
+	if len(undo) > 0 { // «Искра, отмени последнюю команду» puts these back
+		voiceUndo.Lock()
+		voiceUndo.m[act.User] = undoRecord{At: time.Now(), Text: in.Text, Items: undo}
+		voiceUndo.Unlock()
 	}
 	verb := map[string]string{"on": gw(cfg, "Включила", "Включил"), "off": gw(cfg, "Выключила", "Выключил"), "open": "Открываю", "close": "Закрываю",
 		"stop": gw(cfg, "Остановила", "Остановил"), "set_speed": gw(cfg, "Поставила", "Поставил") + fmt.Sprintf(" скорость %.0f%%", in.Value),
@@ -537,4 +534,113 @@ func spokenTemp(v float64) string {
 		return fmt.Sprintf("минус %d %s", a, w)
 	}
 	return fmt.Sprintf("%d %s", n, w)
+}
+
+// Undo of the last voice command: before executing, every switched device's previous state is
+// remembered (per user, 30 min); «Искра, отмени последнюю команду» sends it back.
+type undoItem struct {
+	ID  string
+	Cmd drivers.Command
+}
+
+type undoRecord struct {
+	At    time.Time
+	Text  string
+	Items []undoItem
+}
+
+var voiceUndo = struct {
+	sync.Mutex
+	m map[string]undoRecord
+}{m: map[string]undoRecord{}}
+
+const undoTTL = 30 * time.Minute
+
+// undoCommand: the command that returns a device to the state st.
+func undoCommand(kind string, st core.NodeState) (drivers.Command, bool) {
+	if !st.Available {
+		return drivers.Command{}, false
+	}
+	v := strings.ToLower(st.Value)
+	switch kind {
+	case "cover":
+		switch v {
+		case "open", "opening":
+			return drivers.Command{Action: "open"}, true
+		case "closed", "closing":
+			return drivers.Command{Action: "close"}, true
+		}
+		return drivers.Command{}, false
+	case "climate":
+		if v == "off" {
+			return drivers.Command{Action: "off"}, true
+		}
+		if t, ok := st.Attrs["temperature"].(float64); ok {
+			return drivers.Command{Action: "set_temperature", Value: t}, true
+		}
+		return drivers.Command{Action: "on"}, true
+	case "fan":
+		if v == "off" {
+			return drivers.Command{Action: "off"}, true
+		}
+		if st.Num != nil && *st.Num > 0 {
+			return drivers.Command{Action: "set_speed", Value: *st.Num}, true
+		}
+	}
+	switch v {
+	case "on":
+		return drivers.Command{Action: "on"}, true
+	case "off":
+		return drivers.Command{Action: "off"}, true
+	}
+	return drivers.Command{}, false
+}
+
+func (a *API) voiceUndoLast(r *http.Request, sc scope, cfg voiceSettings, name func(string) string) voiceReply {
+	act := actor(r)
+	act.Source = "voice"
+	voiceUndo.Lock()
+	rec, ok := voiceUndo.m[act.User]
+	delete(voiceUndo.m, act.User)
+	voiceUndo.Unlock()
+	rep := voiceReply{Intent: core.VoiceIntent{Action: "undo"}}
+	if !ok || time.Since(rec.At) > undoTTL {
+		rep.Say = "Нечего отменять: за последние полчаса голосовых команд не было."
+		return rep
+	}
+	p := a.Hub.P()
+	var done, failed []string
+	for _, it := range rec.Items {
+		if p.Nodes[it.ID] == nil || !sc.ctl(p, it.ID) {
+			failed = append(failed, name(it.ID))
+			continue
+		}
+		if err := a.Hub.Command(r.Context(), act, it.ID, it.Cmd); err != nil {
+			failed = append(failed, name(it.ID))
+			continue
+		}
+		done = append(done, name(it.ID))
+	}
+	list := func(x []string) string {
+		if len(x) <= 4 {
+			return strings.Join(x, ", ")
+		}
+		return fmt.Sprintf("%d приборов", len(x))
+	}
+	switch {
+	case len(failed) == 0:
+		rep.OK, rep.Say = true, gw(cfg, "Отменила", "Отменил")+" «"+rec.Text+"»: вернула как было — "+list(done)+"."
+		if cfg.Gender == "male" {
+			rep.Say = strings.Replace(rep.Say, "вернула", "вернул", 1)
+		}
+	case len(done) > 0:
+		rep.OK, rep.Say = true, "Вернула как было: "+list(done)+". Не получилось: "+list(failed)+"."
+		if cfg.Gender == "male" {
+			rep.Say = strings.Replace(rep.Say, "Вернула", "Вернул", 1)
+		}
+	default:
+		rep.Say = "Не получилось отменить: " + list(failed) + "."
+	}
+	rep.Done = done
+	return rep
 }

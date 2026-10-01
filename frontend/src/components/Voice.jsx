@@ -44,7 +44,7 @@ export function pickVoice(cfg) {
     || vs.find((v) => !avoid.test(v.name)) || vs[0] || null;
 }
 
-// Speech output. cfg.tts === "yandex": natural neural voice synthesized by SCADA (Yandex SpeechKit),
+// Speech output. cfg.tts === "server": natural neural voice synthesized by SCADA (Piper, offline),
 // otherwise — or if that fails — the device's own voices. Phrases can be queued («Одну секунду…» then
 // the answer); stopSpeaking() cuts everything.
 let speakGen = 0;
@@ -81,7 +81,7 @@ function sayBrowser(text, cfg) {
 async function sayServer(text, cfg) {
   const res = await fetch("/api/voice/tts", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
-    body: JSON.stringify({ text, voice: cfg?.yvoice || "" }),
+    body: JSON.stringify({ text, voice: cfg?.svoice || "" }),
   });
   if (!res.ok) throw new Error("tts " + res.status);
   const url = URL.createObjectURL(await res.blob());
@@ -107,7 +107,7 @@ export function speak(text, cfg, { queue = false } = {}) {
     if (gen !== speakGen) return;
     speakingNow++;
     try {
-      if (cfg?.tts === "yandex") {
+      if (cfg?.tts === "server") {
         try { await sayServer(clean, cfg); return; } catch { if (gen !== speakGen) return; }
       }
       await sayBrowser(clean, cfg);

@@ -38,7 +38,7 @@ func WakeForms(name string) []string {
 }
 
 type VoiceIntent struct {
-	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | unknown
+	Action    string   `json:"action"` // on | off | open | close | stop | set_speed | set_temperature | query_temp | query_on | help | undo | unknown
 	Value     float64  `json:"value,omitempty"`
 	Targets   []string `json:"targets,omitempty"`   // node ids
 	Ambiguous []string `json:"ambiguous,omitempty"` // node ids when the name is not unique
@@ -126,6 +126,12 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	words := strings.Fields(t)
 	if len(words) == 0 {
 		in.Action = "help"
+		return in
+	}
+	// «отмени последнюю команду», «верни как было», «отмена»: undo the previous voice command
+	if j := " " + t + " "; hasPrefixAny(words[0], "отмен") || strings.Contains(j, " отмени ") || strings.Contains(j, " верни как было") ||
+		strings.Contains(j, " верни обратно") || strings.Contains(j, " верни все ") || strings.Contains(j, " верни всё ") {
+		in.Action = "undo"
 		return in
 	}
 	// number in the phrase (speed %, temperature)
