@@ -121,7 +121,7 @@ floors:
               - {id: plotter, name: Светильник над плоттером, kind: light, driver: "ha:office", ref: switch.jethome_jethub_d1_basic_jethub_relay_1}
               - {id: sec27, name: Security 27, kind: light, driver: "ha:office", ref: switch.27}
               - {id: sec28, name: Security 28, kind: light, driver: "ha:office", ref: switch.28}
-          # HA area "robstor-devs" (http://172.16.50.27:8123/home/areas-robstor_devs)
+          # HA area "robstor-devs" (http://172.16.55.84:8123/home/areas-robstor_devs)
           - id: light_devs
             name: Освещение Robstor разработчики
             system: lighting
