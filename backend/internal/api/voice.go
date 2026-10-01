@@ -395,33 +395,22 @@ func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core
 		voiceUndo.m[act.User] = undoRecord{At: time.Now(), Text: in.Text, Items: undo}
 		voiceUndo.Unlock()
 	}
-	verb := map[string]string{"on": gw(cfg, "Включила", "Включил"), "off": gw(cfg, "Выключила", "Выключил"), "open": "Открываю", "close": "Закрываю",
-		"stop": gw(cfg, "Остановила", "Остановил"), "set_speed": gw(cfg, "Поставила", "Поставил") + fmt.Sprintf(" скорость %.0f%%", in.Value),
-		"set_temperature": gw(cfg, "Поставила", "Поставил") + fmt.Sprintf(" %.1f градуса", in.Value)}[in.Action]
+	// short answers without device names: «Готово.»
 	rep.Done = done
-	if len(already) > 0 {
-		alr := strings.Join(already, ". ") + "."
-		switch {
-		case len(done) == 0 && len(failed) == 0:
-			rep.OK, rep.Say = true, alr
-			return rep
-		case len(failed) == 0:
-			rep.OK = true
-			rep.Say = verb + ": " + strings.Join(done, ", ") + ". " + alr
-			return rep
-		}
-	}
 	switch {
-	case len(done) > 0 && len(failed) == 0:
-		rep.OK = true
-		if len(done) <= 4 {
-			rep.Say = verb + ": " + strings.Join(done, ", ") + "."
-		} else {
-			rep.Say = fmt.Sprintf("%s: %d приборов.", verb, len(done))
+	case len(done) == 0 && len(failed) == 0 && len(already) == 1:
+		rep.OK, rep.Say = true, already[0]+"."
+	case len(done) == 0 && len(failed) == 0 && len(already) > 1:
+		rep.OK, rep.Say = true, "Уже "+map[string]string{"on": "включено", "off": "выключено", "open": "открыто", "close": "закрыто"}[in.Action]+"."
+		if rep.Say == "Уже ." {
+			rep.Say = "Уже сделано."
 		}
+	case len(done)+len(already) > 0 && len(failed) == 0:
+		rep.OK, rep.Say = true, "Готово."
 	case len(done) > 0:
 		rep.OK = true
-		rep.Say = fmt.Sprintf("%s: %d. Не получилось: %s — %s.", verb, len(done), strings.Join(failed, ", "), why)
+		rep.Say = fmt.Sprintf("Готово, но %d %s не %s: %s.", len(failed), devicesWord(len(failed)),
+			map[bool]string{true: "ответил", false: "ответили"}[len(failed) == 1], why)
 	default:
 		rep.Say = "Не получилось: " + why + "."
 	}
