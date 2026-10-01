@@ -395,6 +395,9 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	for i, c := range cands {
 		ids[i] = c.ID
 	}
+	if len(cands) > 1 && !in.All && pluralSpoken(words, cands) { // «включи облака» = all of them
+		in.All = true
+	}
 	if len(cands) == 1 || in.All {
 		in.Targets = ids
 	} else {
@@ -530,4 +533,35 @@ func levenshtein(a, b []rune) int {
 		prev = cur
 	}
 	return prev[len(b)]
+}
+
+// pluralSpoken: a phrase word is a plural form of a word shared by all candidates' names
+// («облака» for «Облако левое», «Облако правое»…), so the user means all of them.
+func pluralSpoken(words []string, cands []VoiceNode) bool {
+	for _, w := range words {
+		r := []rune(w)
+		if len(r) < 4 || !strings.ContainsRune("ыиая", r[len(r)-1]) {
+			continue
+		}
+		st, all := stem(w), true
+		for _, c := range cands {
+			exact, has := false, false
+			for _, nw := range strings.Fields(normPhrase(c.Name + " " + c.Alias)) {
+				if nw == w {
+					exact = true
+				}
+				if stem(nw) == st {
+					has = true
+				}
+			}
+			if exact || !has {
+				all = false
+				break
+			}
+		}
+		if all {
+			return true
+		}
+	}
+	return false
 }
