@@ -584,3 +584,4 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .rp-cloud { vector-effect: non-scaling-stroke; }
 .rp-lamp-label.inside { fill: var(--text); }
 .rp-lamp.on .rp-lamp-label.inside { fill: #3a2a00; }
+.small-btn { padding: 3px 9px; font-size: 12px; border-radius: 8px; }

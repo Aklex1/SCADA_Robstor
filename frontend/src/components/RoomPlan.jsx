@@ -3,7 +3,7 @@
 // a lit bar casts a warm light pool. Units = the plan's own (view = x, y, w, h).
 // A lamp: click — its drawer, double click — on/off.
 import React, { useId } from "react";
-import { can, canSys, useStore } from "../store.jsx";
+import { can, canSys, lightsToOff, useStore } from "../store.jsx";
 
 // a cloud-like blob in a 0..1 box (decorative «Облако» lamps)
 const CLOUD = [[0.16, 0.58], [0.02, 0.42, 0.12, 0.12, 0.38, 0.16], [0.5, 0.0, 0.8, 0.02, 0.86, 0.26], [1.02, 0.36, 1.0, 0.72, 0.78, 0.8],
@@ -41,7 +41,13 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
           <div className="rp-title">{plan.title}</div>
           <div className="rp-sub">{streets.length ? `окна: ${streets.map((s) => "ул. " + s).join(", ")} · ` : ""}включено {onCount} из {lamps.length}</div>
         </div>
-        {vw > vh && <span className="muted" style={{ fontSize: 11 }}>лампа: нажатие — управление, двойное — вкл/выкл</span>}
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
+          {vw > vh && <span className="muted" style={{ fontSize: 11 }}>лампа: нажатие — управление, двойное — вкл/выкл</span>}
+          {(() => {
+            const off = lightsToOff(lamps.map((l) => l.n), { states, modes, control, user });
+            return off.length > 0 && <button className="ghost small-btn" onClick={() => off.forEach((id) => act.command(id, "off"))}>⏻ выключить всё</button>;
+          })()}
+        </div>
       </div>
       <svg className="rp-svg" viewBox={`${vx} ${vy} ${vw} ${vh}`} role="img" aria-label={plan.title}>
         <defs>

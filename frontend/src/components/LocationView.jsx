@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { can, canSys, useStore } from "../store.jsx";
+import { can, canSys, lightsToOff, useStore } from "../store.jsx";
 import { api } from "../api.js";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
@@ -109,6 +109,15 @@ export default function LocationView({ location, extra }) {
               {editing ? "Готово" : "Изменить расположение"}
             </button>
           )}
+          {!editing && (() => {
+            const off = lightsToOff(location.segments.flatMap((sg) => sg.nodes || []), { states, modes, control, user });
+            return off.length > 0 && (
+              <button className="ghost" title="Выключить все включённые лампы локации (кроме приборов в «Авто»)"
+                onClick={() => confirm(`Выключить весь свет в «${location.name}» (${off.length})?`) && off.forEach((id) => act.command(id, "off"))}>
+                ⏻ Выключить весь свет ({off.length})
+              </button>
+            );
+          })()}
           {!editing && <>
             <span className="muted">Все узлы локации:</span>
             <ModeSwitch value={locMode} disabled={!isOp} onChange={(v) => {
@@ -175,6 +184,14 @@ export default function LocationView({ location, extra }) {
                   ) : (
                     <span className={"badge " + (unlocked ? "unlock" : "lock")}>{unlocked ? "управление" : "наблюдение"}</span>
                   )}
+                  {!editing && seg.system === "lighting" && (() => {
+                    const off = lightsToOff(seg.nodes || [], { states, modes, control, user });
+                    return off.length > 0 && (
+                      <button className="ghost small-btn" title="Выключить все включённые лампы раздела" onClick={() => off.forEach((id) => act.command(id, "off"))}>
+                        ⏻ выключить всё ({off.length})
+                      </button>
+                    );
+                  })()}
                   {ids.length > 0 && <ModeSwitch small value={aggregateMode(ids, modes)} disabled={!isOp || !canSys(user, seg.system)} onChange={(v) => act.segmentMode(seg.full_id, v)} />}
                 </>}
               </div>

@@ -209,6 +209,12 @@ export const SYSTEMS_RU = { lighting: "Освещение", curtains: "Штор�
   ventilation: "Вентиляция", equipment: "Оборудование" };
 
 // control rights by system inside the user's locations (empty list = all systems)
+// lamps that are on and this user may switch off now (manual mode, control unlocked, rights)
+export function lightsToOff(list, { states, modes, control, user }) {
+  return list.filter((n) => n.kind === "light" && !n.hidden && states[n.full_id]?.value === "on" && states[n.full_id]?.available
+    && !modes[n.full_id] && control[n.segment] && can(user, "user") && canSys(user, n.system)).map((n) => n.full_id);
+}
+
 export const canSys = (user, system) => !user?.systems?.length || user.role === "admin" || user.systems.includes(system);
 
 // personal display name of a device (per user alias)
