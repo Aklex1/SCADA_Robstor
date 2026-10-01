@@ -552,7 +552,7 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .zone-btn.disabled { cursor: default; opacity: .4; }
 
 /* room scheme (segment "plans") */
-.rp { background: var(--room); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; display: grid; gap: 6px; max-width: 980px; }
+.rp { background: var(--room); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; display: grid; gap: 6px; }
 .rp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .rp-title { font-weight: 600; font-size: 13px; }
 .rp-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }

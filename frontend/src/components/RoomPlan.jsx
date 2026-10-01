@@ -70,7 +70,7 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
           const [x, y, w, h] = r;
           const vertical = h > w;
           const label = n.name.replace(/^Линия\s*/i, "");
-          const lx = vertical ? x + w / 2 : x + w + 34, ly = vertical ? y - 22 : y + h / 2 + 12;
+          const lx = vertical ? x - 30 : x + w / 2, ly = vertical ? y + h / 2 + 12 : y - 16; // beside a vertical bar, above a horizontal one
           return (
             <g key={n.id} className={"rp-lamp" + (on ? " on" : "") + (off ? " offline" : "") + (selected === n.full_id ? " selected" : "")}
               role="button" tabIndex={0} onClick={() => onSelect(n.full_id)} onDoubleClick={() => toggle(n)}>
