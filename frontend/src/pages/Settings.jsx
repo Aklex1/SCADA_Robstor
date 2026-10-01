@@ -37,6 +37,49 @@ function SecurityCard() {
 
 const MALE_VOICE = /pavel|dmitr|maxim|yuri|artem|boris|nikolai|filipp|male/i;
 
+// Other names of locations and sections for the voice («кафе», «разработчики»). Current names from
+// «Структура» always work; these are extra.
+function VoiceNames() {
+  const { plant, toast } = useStore();
+  const [names, setNames] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { api("/api/voice/names").then(setNames).catch(() => setNames({})); }, []);
+  if (!names) return null;
+  const set = (id, val) => setNames({ ...names, [id]: val });
+  const save = async () => {
+    try { setNames(await api("/api/voice/names", { method: "PUT", body: names })); toast("Сохранено"); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  const count = Object.values(names).filter(Boolean).length;
+  return (
+    <div className="vnames">
+      <button className="ghost vnames-head" onClick={() => setOpen(!open)}>
+        <span>{open ? "▾" : "▸"} Другие названия локаций и разделов для голоса</span>
+        <span className="muted">{count ? `задано: ${count}` : "не заданы"}</span>
+      </button>
+      {open && (
+        <>
+          <div className="muted" style={{ fontSize: 12 }}>
+            Текущие названия из «Структуры» работают всегда, в любом падеже. Здесь — дополнительные, через запятую.
+            Например, раздел «Освещение разработчики» → «разработчики, айти»; «Кофейня Robstor» → «кафе, первый этаж».
+          </div>
+          {plant.floors.flatMap((f) => f.locations).map((l) => (
+            <div key={l.id} className="vnames-loc">
+              <label><b>{l.name}</b>
+                <input value={names[l.id] || ""} onChange={(e) => set(l.id, e.target.value)} placeholder="другие названия локации" /></label>
+              {(l.segments || []).map((sg) => (
+                <label key={sg.full_id} className="vnames-seg">{sg.name}
+                  <input value={names[sg.full_id] || ""} onChange={(e) => set(sg.full_id, e.target.value)} placeholder="другие названия раздела" /></label>
+              ))}
+            </div>
+          ))}
+          <div><button className="primary" onClick={save}>Сохранить названия</button></div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function VoiceCard() {
   const { toast, dispatch } = useStore();
   const [v, setV] = useState(null);
@@ -100,6 +143,7 @@ function VoiceCard() {
             onMouseUp={() => save({})} onTouchEnd={() => save({})} /></label>
         <button className="primary" onClick={preview}>▶ Прослушать</button>
       </div>
+      <VoiceNames />
       <ul className="vcard-notes">
         <li><b>Сервер SCADA</b> — нейроголоса Piper прямо на ПК SCADA: бесплатно, без интернета, одинаково на всех устройствах (Ирина; Денис, Дмитрий).</li>
         <li><b>Браузер устройства</b> — голоса системы: лучше всего в Edge (Svetlana, Dariya). {voices.length ? `В этом браузере русских голосов: ${voices.length}.` : ""}</li>

@@ -43,6 +43,7 @@ type VoiceIntent struct {
 	Targets   []string `json:"targets,omitempty"`   // node ids
 	Ambiguous []string `json:"ambiguous,omitempty"` // node ids when the name is not unique
 	Location  string   `json:"location,omitempty"`
+	Segment   string   `json:"segment,omitempty"` // a section named in the phrase («освещение разработчики»)
 	All       bool     `json:"all,omitempty"`
 	Text      string   `json:"text"` // normalized phrase
 }
@@ -51,6 +52,14 @@ type VoiceIntent struct {
 type VoiceNode struct {
 	ID, Name, Alias, Zone, Location, LocationName, Kind, System string
 	Unit                                                        string
+	Segment, SegmentName                                        string // section of the location
+	LocAlias, SegAlias                                          string // other names for the voice (admin), comma separated
+}
+
+// generic words of section names: they say what, not which («Освещение Robstor разработчики» -> «разработчики»)
+func genericSegWord(s string) bool {
+	return len([]rune(s)) < 4 || hasPrefixAny(s, "освещ", "свет", "ламп", "климат", "вентил", "отоплен", "кондиц", "штор", "жалюз",
+		"robstor", "робстор", "систем", "прибор", "устройств", "питан")
 }
 
 var (
@@ -213,12 +222,36 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	locNames := map[string]string{}
 	for _, n := range nodes {
 		locNames[n.Location] = n.LocationName
-		for _, s := range stems(n.LocationName) {
+		for _, s := range stems(n.LocationName + " " + n.LocAlias) {
 			if len([]rune(s)) >= 3 {
 				locStems[s] = n.Location
 			}
 		}
 	}
+	// section names / other names: word stem -> section ids
+	segStems := map[string][]string{}
+	segLoc := map[string]string{}
+	for _, n := range nodes {
+		if n.Segment == "" || segLoc[n.Segment] != "" {
+			continue
+		}
+		segLoc[n.Segment] = n.Location
+		for _, s := range stems(n.SegmentName + " " + n.SegAlias) {
+			if !genericSegWord(s) {
+				segStems[s] = append(segStems[s], n.Segment)
+			}
+		}
+	}
+	// a word that is part of some device name stays a device word
+	deviceWord := func(s string) bool {
+		for _, n := range nodes {
+			if matchScore([]string{s}, n) > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	var segHits []string
 	var rest []string
 	// speech recognition splits unusual names («Икром» -> «и кром»): joined neighbours are also tried
 	var joined2 []string
@@ -245,7 +278,27 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 				continue
 			}
 		}
+		if ids := matchSeg(s, segStems); len(ids) > 0 && !deviceWord(s) {
+			segHits = append(segHits, ids...)
+			continue
+		}
 		rest = append(rest, s)
+	}
+	// the section named most often (inside the named location, if any)
+	if len(segHits) > 0 {
+		cnt, best := map[string]int{}, 0
+		for _, id := range segHits {
+			if in.Location != "" && segLoc[id] != in.Location {
+				continue
+			}
+			cnt[id]++
+			if cnt[id] > best || (cnt[id] == best && id < in.Segment) {
+				best, in.Segment = cnt[id], id
+			}
+		}
+		if in.Segment != "" {
+			in.Location = segLoc[in.Segment]
+		}
 	}
 	// "свет / освещение / лампы" = lighting
 	lightWord := false
@@ -264,7 +317,7 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 	if in.Location != "" {
 		pool = nil
 		for _, n := range nodes {
-			if n.Location == in.Location {
+			if n.Location == in.Location && (in.Segment == "" || n.Segment == in.Segment) {
 				pool = append(pool, n)
 			}
 		}
@@ -292,6 +345,16 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 				}
 			}
 		}
+		return in
+	}
+	// a section without a device name: everything controllable in it («выключи разработчиков»)
+	if in.Segment != "" && len(target) == 0 && !lightWord {
+		for _, n := range pool {
+			if n.Kind != "sensor" && n.Kind != "power" {
+				in.Targets = append(in.Targets, n.ID)
+			}
+		}
+		in.All = true
 		return in
 	}
 	// "весь свет (в офисе)" / "свет в офисе" without a name
@@ -338,6 +401,23 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		in.Ambiguous = ids
 	}
 	return in
+}
+
+// matchSeg: sections whose name/other name contains the word (any case form).
+func matchSeg(s string, segStems map[string][]string) []string {
+	if ids, ok := segStems[s]; ok {
+		return ids
+	}
+	if len([]rune(s)) < 5 {
+		return nil
+	}
+	var out []string
+	for ss, ids := range segStems {
+		if len([]rune(ss)) >= 5 && (strings.HasPrefix(s, ss) || strings.HasPrefix(ss, s)) {
+			out = append(out, ids...)
+		}
+	}
+	return out
 }
 
 // matchLoc: a phrase word that is a form of a location name («в ресторане» -> «Ресторан»).
@@ -406,7 +486,8 @@ func matchScore(target []string, n VoiceNode) int {
 }
 
 // VoiceNodes: what a user may address (visible locations, not hidden).
-func VoiceNodes(p *config.Plant, visible func(loc string) bool, alias func(id string) string) []VoiceNode {
+// VoiceNodes: what the user may address by voice. names: other names of locations/sections (id -> "a, b").
+func VoiceNodes(p *config.Plant, visible func(loc string) bool, alias func(id string) string, names map[string]string) []VoiceNode {
 	var out []VoiceNode
 	for _, f := range p.Floors {
 		for _, l := range f.Locations {
@@ -419,7 +500,8 @@ func VoiceNodes(p *config.Plant, visible func(loc string) bool, alias func(id st
 						continue
 					}
 					out = append(out, VoiceNode{ID: n.FullID, Name: n.Name, Alias: alias(n.FullID), Zone: n.Zone, Location: l.ID,
-						LocationName: l.Name, Kind: n.Kind, System: s.System, Unit: n.Unit})
+						LocationName: l.Name, Kind: n.Kind, System: s.System, Unit: n.Unit, Segment: s.FullID, SegmentName: s.Name,
+						LocAlias: names[l.ID], SegAlias: names[s.FullID]})
 				}
 			}
 		}

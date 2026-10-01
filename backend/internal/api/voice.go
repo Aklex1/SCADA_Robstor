@@ -155,7 +155,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		}
 		return true
 	}
-	nodes := core.VoiceNodes(p, visible, func(id string) string { return aliases[id] })
+	nodes := core.VoiceNodes(p, visible, func(id string) string { return aliases[id] }, a.voiceNames(r.Context()))
 	if sc.user.Role == auth.User { // a regular user addresses only "Мои приборы"
 		own := map[string]bool{}
 		for _, id := range sc.user.Prefs.Devices {
@@ -271,7 +271,9 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 		verb := map[string]string{"on": "Включить", "off": "Выключить", "open": "Открыть", "close": "Закрыть", "stop": "Остановить",
 			"set_speed": fmt.Sprintf("Поставить скорость %.0f%% на", in.Value), "set_temperature": fmt.Sprintf("Поставить %.0f градусов на", in.Value)}[in.Action]
 		where := ""
-		if in.Location != "" && p.Locations[in.Location] != nil {
+		if seg := p.Segments[in.Segment]; seg != nil {
+			where = " в разделе «" + seg.Name + "»"
+		} else if in.Location != "" && p.Locations[in.Location] != nil {
 			where = " в локации «" + p.Locations[in.Location].Name + "»"
 		}
 		rep.OK, rep.Confirm = true, true
@@ -729,4 +731,46 @@ func devicesWord(n int) string {
 		return "прибора"
 	}
 	return "приборов"
+}
+
+// Other names of locations and sections for the voice (admin): {"cafe": "кафе, первый этаж",
+// "office.light_devs": "разработчики"}. Current names from «Структура» always work too.
+const voiceNamesSetting = "voice:names"
+
+func (a *API) voiceNames(ctx context.Context) map[string]string {
+	m := map[string]string{}
+	_, _ = a.Store.GetSetting(ctx, voiceNamesSetting, &m)
+	return m
+}
+
+func (a *API) voiceNamesGet(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, a.voiceNames(r.Context()))
+}
+
+func (a *API) voiceNamesSave(w http.ResponseWriter, r *http.Request) {
+	var in map[string]string
+	if decode(r, &in) != nil {
+		fail(w, 400, "неверный запрос")
+		return
+	}
+	p := a.Hub.P()
+	out := map[string]string{}
+	for id, v := range in {
+		v = strings.Join(strings.Fields(v), " ")
+		if v == "" || (p.Locations[id] == nil && p.Segments[id] == nil) {
+			continue
+		}
+		if len([]rune(v)) > 200 {
+			fail(w, 400, "слишком длинный список названий")
+			return
+		}
+		out[id] = v
+	}
+	if err := a.Store.SetSetting(r.Context(), voiceNamesSetting, out, actor(r).User); err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "info", Category: "config", Username: actor(r).User, Source: "ui",
+		Message: fmt.Sprintf("Голосовой помощник: другие названия локаций и разделов (%d)", len(out))})
+	writeJSON(w, 200, out)
 }

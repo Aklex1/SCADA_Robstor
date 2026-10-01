@@ -507,3 +507,9 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .vcard-notes b { color: var(--text); font-weight: 600; }
 @media (max-width: 760px) { .vcard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .vcard-grid { grid-template-columns: 1fr; } }
+.vnames { display: grid; gap: 10px; border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 10px; padding: 8px 12px; }
+.vnames-head { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 4px 0; font-size: 13px; text-align: left; }
+.vnames-loc { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; padding-top: 8px; border-top: 1px solid var(--line, rgba(255,255,255,.06)); }
+.vnames-loc label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+.vnames-loc label b { color: var(--text); }
+.vnames-loc input { width: 100%; min-width: 0; color: var(--text); }

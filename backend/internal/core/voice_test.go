@@ -11,6 +11,9 @@ func vn() []VoiceNode {
 		{ID: "restoran.light.peregovornaia", Name: "Переговорная", Location: "restoran", LocationName: "Ресторан", Kind: "light", System: "lighting"},
 		{ID: "kitchen.vent.inlet", Name: "Приток", Location: "kitchen", LocationName: "Кухня", Kind: "fan", System: "ventilation"},
 		{ID: "restoran.heating.scene_t", Name: "Температура", Zone: "Сцена", Location: "restoran", LocationName: "Ресторан", Kind: "sensor", System: "heating", Unit: "°C"},
+		{ID: "office.devs.d14", Name: "Александр", Location: "office", LocationName: "Офис", Kind: "light", System: "lighting", Segment: "office.light_devs", SegmentName: "Освещение разработчики"},
+		{ID: "office.devs.d15", Name: "Никита", Location: "office", LocationName: "Офис", Kind: "light", System: "lighting", Segment: "office.light_devs", SegmentName: "Освещение разработчики"},
+		{ID: "cafe.light.circle", Name: "Круг", Location: "cafe", LocationName: "Кофейня Robstor", LocAlias: "кафе, первый этаж", Kind: "light", System: "lighting", Segment: "cafe.light", SegmentName: "Освещение"},
 		{ID: "office.blinds.b1", Name: "Штора 1", Zone: "Lounge", Location: "office", LocationName: "Офис", Kind: "action", System: "curtains"},
 	}
 }
@@ -29,7 +32,7 @@ func TestParseVoice(t *testing.T) {
 		{"Искра включи и кром", "on", []string{"office.devs.d13"}, 0, 0},
 		{"выключи лампу икрам", "off", []string{"office.devs.d13"}, 0, 0},
 		{"поставь приток на 70 процентов", "set_speed", []string{"kitchen.vent.inlet"}, 70, 0},
-		{"выключи весь свет в офисе", "off", []string{"office.light.l1", "office.light.l10", "office.light.zerkalo", "office.devs.d13"}, 0, 0},
+		{"выключи весь свет в офисе", "off", []string{"office.light.l1", "office.light.l10", "office.light.zerkalo", "office.devs.d13", "office.devs.d14", "office.devs.d15"}, 0, 0},
 		{"какая температура в ресторане", "query_temp", []string{"restoran.heating.scene_t"}, 0, 0},
 		{"включи линию", "on", nil, 0, 0}, // no number: nothing (numbered devices need their number)
 		{"открой штору 1", "open", []string{"office.blinds.b1"}, 0, 0},
@@ -40,6 +43,10 @@ func TestParseVoice(t *testing.T) {
 		{"верни как было", "undo", nil, 0, 0},
 		{"отмена", "undo", nil, 0, 0},
 		{"Искра да", "yes", nil, 0, 0},
+		{"Включи освещение разработчики все лампы", "on", []string{"office.devs.d14", "office.devs.d15"}, 0, 0},
+		{"выключи разработчиков", "off", []string{"office.devs.d14", "office.devs.d15"}, 0, 0},
+		{"включи Александра", "on", []string{"office.devs.d14"}, 0, 0},
+		{"выключи свет в кафе", "off", []string{"cafe.light.circle"}, 0, 0},
 		{"да выполняй", "yes", nil, 0, 0},
 		{"нет", "no", nil, 0, 0},
 		{"не надо", "no", nil, 0, 0},
