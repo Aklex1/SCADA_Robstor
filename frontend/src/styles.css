@@ -552,27 +552,29 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .zone-btn.disabled { cursor: default; opacity: .4; }
 
 /* room scheme (segment "plans") */
-.rp { background: var(--room); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; display: grid; gap: 6px; max-width: 620px; }
+.rp { background: var(--room); border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; display: grid; gap: 6px; max-width: 980px; }
 .rp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .rp-title { font-weight: 600; font-size: 13px; }
 .rp-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
-.rp-svg { width: 100%; height: auto; display: block; border-radius: 12px; }
+.rp-svg { width: 100%; height: auto; display: block; border-radius: 10px; }
 .rp-floor { fill: var(--panel2); }
-.rp-grid { fill: none; stroke: var(--border); stroke-width: 1; opacity: .55; }
-.rp-window { fill: color-mix(in srgb, var(--blue) 22%, var(--tile)); stroke: color-mix(in srgb, var(--blue) 45%, var(--border)); }
-.rp-mullion { stroke: color-mix(in srgb, var(--blue) 45%, var(--border)); stroke-width: 2; }
-.rp-street { fill: var(--text); font-size: 17px; opacity: .85; }
-.rp-green { fill: color-mix(in srgb, var(--green) 30%, var(--tile)); }
-.rp-desk rect:first-child { fill: var(--tile); stroke: var(--border2); stroke-width: 1.5; }
-.rp-monitor { fill: var(--faint); }
+.rp-grid { fill: none; stroke: var(--border); stroke-width: 2; opacity: .5; }
+.rp-window { fill: color-mix(in srgb, var(--blue) 24%, var(--tile)); stroke: color-mix(in srgb, var(--blue) 45%, var(--border)); stroke-width: 3; }
+.rp-mullion { stroke: color-mix(in srgb, var(--blue) 50%, var(--border)); stroke-width: 4; }
+.rp-street { fill: var(--text); font-size: 34px; font-weight: 600; opacity: .85; }
+.rp-area { fill: var(--muted); font-size: 40px; font-weight: 600; letter-spacing: .5px; }
+.rp-green { fill: color-mix(in srgb, var(--green) 32%, var(--tile)); }
+.rp-furn { fill: var(--room); stroke: var(--border2); stroke-width: 3; }
+.rp-seat { fill: var(--tile); stroke: var(--border2); stroke-width: 3; }
+.rp-desk { fill: var(--tile); stroke: var(--ring); stroke-width: 4; }
+.rp-seam { stroke: var(--border2); stroke-width: 6; }
 .rp-pool { pointer-events: none; mix-blend-mode: screen; }
 .rp-lamp { cursor: pointer; }
-.rp-lamp-ring { fill: var(--panel); stroke: var(--border2); stroke-width: 2; }
-.rp-bulb { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
-.rp-lamp-label { fill: var(--muted); font-size: 18px; font-weight: 600; }
-.rp-lamp.on .rp-lamp-ring { fill: #3a2c0c; stroke: #ffc94d; }
-.rp-lamp.on .rp-bulb { stroke: #ffd77a; fill: rgba(255, 215, 122, .25); }
+.rp-hit { fill: transparent; }
+.rp-bar { fill: var(--faint); stroke: var(--border2); stroke-width: 3; }
+.rp-lamp-label { fill: var(--muted); font-size: 34px; font-weight: 700; }
+.rp-lamp.on .rp-bar { fill: #ffc94d; stroke: #ffe3a1; filter: drop-shadow(0 0 14px rgba(255, 201, 77, .9)); }
 .rp-lamp.on .rp-lamp-label { fill: #ffd77a; }
-.rp-lamp.offline .rp-lamp-ring { stroke-dasharray: 4 3; opacity: .6; }
-.rp-lamp:hover .rp-lamp-ring, .rp-lamp.selected .rp-lamp-ring { stroke: var(--blue); stroke-width: 3; }
+.rp-lamp.offline .rp-bar { stroke-dasharray: 10 8; opacity: .55; }
+.rp-lamp:hover .rp-hit, .rp-lamp.selected .rp-hit { fill: color-mix(in srgb, var(--blue) 18%, transparent); stroke: var(--blue); stroke-width: 4; }
 :root[data-theme="light"] .rp-pool { mix-blend-mode: multiply; }

@@ -180,7 +180,7 @@ export default function LocationView({ location, extra }) {
               </div>
               {!editing && <AutomationCards segment={seg} />}
               {settingsFor === seg.full_id && <SegmentAutomationsModal segment={seg} onClose={() => setSettingsFor(null)} />}
-              {!editing && (seg.plans || []).map((pl) => <RoomPlan key={pl.zone} plan={pl} segment={seg} onSelect={setSel} selected={sel} />)}
+              {!editing && (seg.plans || []).map((pl) => <RoomPlan key={pl.title} plan={pl} segment={seg} onSelect={setSel} selected={sel} />)}
               {seg.view === "windows" && !editing
                 ? <WindowWall segment={seg} onSelect={setSel} selected={sel} />
                 : <SegmentPlan segment={seg} onSelect={setSel} selected={sel} editing={editing} drag={editing ? drag : null} />}

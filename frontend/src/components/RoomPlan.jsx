@@ -1,16 +1,14 @@
-// Room scheme in SCADA style (segment "plans", e.g. «План проектировщиков»): floor, windows with the
-// street, desks with monitors, and the lamp over each desk — a warm light pool when it is on.
-// Coordinates come from plant.yaml in % of the room; a lamp opens its drawer, a double click toggles it.
+// Room scheme in SCADA style (segment "plans"), copied 1:1 from the HA floor plans: windows with the
+// street, desks, seats, cabinets, green partitions and the lamps as light bars over the desks —
+// a lit bar casts a warm light pool. Units = the plan's own (view = x, y, w, h).
+// A lamp: click — its drawer, double click — on/off.
 import React from "react";
 import { can, canSys, useStore } from "../store.jsx";
-
-const VW = 1000, VH = 560;
-const X = (p) => (p / 100) * VW, Y = (p) => (p / 100) * VH;
 
 export default function RoomPlan({ plan, segment, onSelect, selected }) {
   const { states, modes, user, control, act } = useStore();
   const nodes = Object.fromEntries((segment.nodes || []).map((n) => [n.id, n]));
-  const lamps = Object.entries(plan.lamps || {}).map(([id, pos]) => ({ n: nodes[id], pos })).filter((l) => l.n && !l.n.hidden);
+  const lamps = Object.entries(plan.lamps || {}).map(([id, r]) => ({ n: nodes[id], r })).filter((l) => l.n && !l.n.hidden);
   const allowed = can(user, "user") && canSys(user, segment.system) && control[segment.full_id];
   const toggle = (n) => {
     const st = states[n.full_id];
@@ -18,72 +16,68 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
     act.command(n.full_id, st.value === "on" ? "off" : "on");
   };
   const onCount = lamps.filter((l) => states[l.n.full_id]?.value === "on").length;
-  const win = plan.windows || "left";
-  // crop the empty part of the room right of the furniture
-  const maxX = Math.min(100, Math.max(60, ...[...(plan.desks || []), ...(plan.green || [])].map((d) => d[0] + d[2])) + 6);
-  const vw = X(maxX);
-  const winRect = { left: [0, 0, 3.2, 100], right: [96.8, 0, 3.2, 100], top: [0, 0, 100, 5.5], bottom: [0, 94.5, 100, 5.5] }[win];
+  const [vx, vy, vw, vh] = plan.view || [0, 0, 1000, 600];
+  const streets = (plan.windows || []).filter((w) => w.street).map((w) => w.street);
   return (
     <div className="rp">
       <div className="rp-head">
         <div>
-          <div className="rp-title">{plan.title || plan.zone}</div>
-          <div className="rp-sub">{plan.street ? `окна на ул. ${plan.street} · ` : ""}включено {onCount} из {lamps.length}</div>
+          <div className="rp-title">{plan.title}</div>
+          <div className="rp-sub">{streets.length ? `окна: ${streets.map((s) => "ул. " + s).join(", ")} · ` : ""}включено {onCount} из {lamps.length}</div>
         </div>
         <span className="muted" style={{ fontSize: 11 }}>лампа: нажатие — управление, двойное — вкл/выкл</span>
       </div>
-      <svg className="rp-svg" viewBox={`0 0 ${vw} ${VH}`} role="img" aria-label={plan.title}>
+      <svg className="rp-svg" viewBox={`${vx} ${vy} ${vw} ${vh}`} role="img" aria-label={plan.title}>
         <defs>
           <radialGradient id="rp-glow">
-            <stop offset="0%" stopColor="#ffd77a" stopOpacity=".75" />
-            <stop offset="45%" stopColor="#ffbf47" stopOpacity=".28" />
+            <stop offset="0%" stopColor="#ffd77a" stopOpacity=".7" />
+            <stop offset="45%" stopColor="#ffbf47" stopOpacity=".25" />
             <stop offset="100%" stopColor="#ffbf47" stopOpacity="0" />
           </radialGradient>
-          <pattern id="rp-tiles" width="56" height="56" patternUnits="userSpaceOnUse">
-            <rect width="56" height="56" className="rp-floor" />
-            <path d="M56 0H0V56" className="rp-grid" />
+          <pattern id="rp-tiles" width="80" height="80" patternUnits="userSpaceOnUse">
+            <rect width="80" height="80" className="rp-floor" />
+            <path d="M80 0H0V80" className="rp-grid" />
           </pattern>
         </defs>
-        <rect x="0" y="0" width={vw} height={VH} rx="14" fill="url(#rp-tiles)" />
-        {/* windows */}
-        <rect className="rp-window" x={X(winRect[0])} y={Y(winRect[1])} width={X(winRect[2])} height={Y(winRect[3])} />
-        {(win === "left" || win === "right") && [0.2, 0.4, 0.6, 0.8].map((k) => (
-          <line key={k} className="rp-mullion" x1={X(winRect[0])} x2={X(winRect[0] + winRect[2])} y1={VH * k} y2={VH * k} />
-        ))}
-        {plan.street && (win === "left" || win === "right")
-          ? <text className="rp-street" x={X(winRect[0] + winRect[2] / 2)} y={VH / 2} transform={`rotate(-90 ${X(winRect[0] + winRect[2] / 2)} ${VH / 2})`} textAnchor="middle" dy="5">ул. {plan.street}</text>
-          : plan.street && <text className="rp-street" x={vw / 2} y={Y(winRect[1] + winRect[3] / 2)} textAnchor="middle" dy="5">ул. {plan.street}</text>}
-        {/* green wall */}
-        {(plan.green || []).map((g, i) => <rect key={i} className="rp-green" x={X(g[0])} y={Y(g[1])} width={X(g[2])} height={Y(g[3])} rx="6" />)}
-        {/* light pools under the lamps (drawn below the desks' outlines so the furniture stays readable) */}
-        {lamps.map(({ n, pos }) => states[n.full_id]?.value === "on" &&
-          <circle key={"g" + n.id} cx={X(pos[0])} cy={Y(pos[1])} r="120" fill="url(#rp-glow)" className="rp-pool" />)}
-        {/* desks with a monitor */}
-        {(plan.desks || []).map((d, i) => {
-          const [x, y, w, h] = [X(d[0]), Y(d[1]), X(d[2]), Y(d[3])];
-          const vertical = h > w;
+        <rect x={vx} y={vy} width={vw} height={vh} rx="24" fill="url(#rp-tiles)" />
+        {(plan.windows || []).map((w, i) => {
+          const [x, y, ww, h] = w.rect;
+          const vertical = h > ww;
+          const n = Math.max(2, Math.round((vertical ? h : ww) / 240));
           return (
-            <g key={i} className="rp-desk">
-              <rect x={x} y={y} width={w} height={h} rx="6" />
-              {vertical
-                ? <rect className="rp-monitor" x={x + w / 2 - 14} y={y + h / 2 - 4} width="28" height="8" rx="2" />
-                : <rect className="rp-monitor" x={x + w / 2 - 4} y={y + h / 2 - 14} width="8" height="28" rx="2" />}
+            <g key={"w" + i}>
+              <rect className="rp-window" x={x} y={y} width={ww} height={h} />
+              {Array.from({ length: n - 1 }, (_, k) => vertical
+                ? <line key={k} className="rp-mullion" x1={x} x2={x + ww} y1={y + (h * (k + 1)) / n} y2={y + (h * (k + 1)) / n} />
+                : <line key={k} className="rp-mullion" y1={y} y2={y + h} x1={x + (ww * (k + 1)) / n} x2={x + (ww * (k + 1)) / n} />)}
+              {w.street && (vertical
+                ? <text className="rp-street" x={x + ww / 2} y={y + h / 2} transform={`rotate(-90 ${x + ww / 2} ${y + h / 2})`} textAnchor="middle" dy="12">ул. {w.street}</text>
+                : <text className="rp-street" x={x + ww / 2} y={y + h / 2} textAnchor="middle" dy="12">ул. {w.street}</text>)}
             </g>
           );
         })}
-        {/* lamps */}
-        {lamps.map(({ n, pos }) => {
+        {(plan.labels || []).map((l, i) => <text key={"l" + i} className="rp-area" x={l.at[0]} y={l.at[1]} textAnchor="middle">{l.text}</text>)}
+        {(plan.green || []).map((g, i) => <rect key={"g" + i} className="rp-green" x={g[0]} y={g[1]} width={g[2]} height={g[3]} rx="18" />)}
+        {(plan.furniture || []).map((f, i) => <rect key={"f" + i} className="rp-furn" x={f[0]} y={f[1]} width={f[2]} height={f[3]} rx="26" />)}
+        {lamps.map(({ n, r }) => states[n.full_id]?.value === "on" &&
+          <ellipse key={"p" + n.id} className="rp-pool" cx={r[0] + r[2] / 2} cy={r[1] + r[3] / 2} rx={Math.max(r[2], r[3]) * 0.8} ry={Math.max(r[2], r[3]) * 0.8} fill="url(#rp-glow)" />)}
+        {(plan.seats || []).map((s, i) => <circle key={"s" + i} className="rp-seat" cx={s[0]} cy={s[1]} r="42" />)}
+        {(plan.desks || []).map((d, i) => <rect key={"d" + i} className="rp-desk" x={d[0]} y={d[1]} width={d[2]} height={d[3]} rx="16" />)}
+        {(plan.seams || []).map((l, i) => <line key={"m" + i} className="rp-seam" x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} />)}
+        {lamps.map(({ n, r }) => {
           const st = states[n.full_id];
           const on = st?.value === "on", off = !st?.available;
+          const [x, y, w, h] = r;
+          const vertical = h > w;
           const label = n.name.replace(/^Линия\s*/i, "");
+          const lx = vertical ? x + w / 2 : x + w + 34, ly = vertical ? y - 22 : y + h / 2 + 12;
           return (
             <g key={n.id} className={"rp-lamp" + (on ? " on" : "") + (off ? " offline" : "") + (selected === n.full_id ? " selected" : "")}
-              transform={`translate(${X(pos[0])} ${Y(pos[1])})`} role="button" tabIndex={0}
-              onClick={() => onSelect(n.full_id)} onDoubleClick={() => toggle(n)}>
+              role="button" tabIndex={0} onClick={() => onSelect(n.full_id)} onDoubleClick={() => toggle(n)}>
               <title>{n.name} — {off ? "нет связи" : on ? "включена" : "выключена"}{modes[n.full_id] ? " (Авто)" : ""}</title>
-              <circle r="30" className="rp-lamp-ring" />
-              <path d="M-9 5a13 13 0 1 1 18 0c-2.6 2.6-3.9 4.5-3.9 7.8h-10.2c0-3.3-1.3-5.2-3.9-7.8z M-5 17h10 M-3.5 21h7" className="rp-bulb" />
-              <text y="52" textAnchor="middle" className="rp-lamp-label">{label}</text>
+              <rect className="rp-hit" x={x - 24} y={y - 24} width={w + 48} height={h + 48} rx="20" />
+              <rect className="rp-bar" x={x} y={y} width={w} height={h} rx="16" />
+              <text className="rp-lamp-label" x={lx} y={ly} textAnchor="middle">{label}</text>
             </g>
           );
         })}

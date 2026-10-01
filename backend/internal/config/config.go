@@ -64,16 +64,29 @@ type CoverSpec struct {
 	Groups map[string][2]int `yaml:"groups"`
 }
 
-// RoomPlan: a schematic room drawn by the UI in SCADA style. Coordinates in % of the room
-// (x to the right, y down). Lamps: node id (in this segment) -> [x, y].
+// RoomPlan: a room scheme drawn by the UI in SCADA style (copied 1:1 from the HA floor plans).
+// Coordinates are in the plan's own units (View = x, y, w, h of the visible part).
 type RoomPlan struct {
-	Zone    string                `yaml:"zone" json:"zone"`
-	Title   string                `yaml:"title" json:"title"`
-	Windows string                `yaml:"windows" json:"windows,omitempty"` // left | right | top | bottom
-	Street  string                `yaml:"street" json:"street,omitempty"`
-	Desks   [][4]float64          `yaml:"desks" json:"desks"`
-	Green   [][4]float64          `yaml:"green" json:"green,omitempty"` // plants / green wall
-	Lamps   map[string][2]float64 `yaml:"lamps" json:"lamps"`
+	Title     string                `yaml:"title" json:"title"`
+	View      [4]float64            `yaml:"view" json:"view"`
+	Windows   []PlanWindow          `yaml:"windows" json:"windows,omitempty"`
+	Desks     [][4]float64          `yaml:"desks" json:"desks,omitempty"`
+	Seams     [][4]float64          `yaml:"seams" json:"seams,omitempty"` // lines between desks: x1, y1, x2, y2
+	Seats     [][2]float64          `yaml:"seats" json:"seats,omitempty"`
+	Furniture [][4]float64          `yaml:"furniture" json:"furniture,omitempty"`
+	Green     [][4]float64          `yaml:"green" json:"green,omitempty"`
+	Labels    []PlanLabel           `yaml:"labels" json:"labels,omitempty"`
+	Lamps     map[string][4]float64 `yaml:"lamps" json:"lamps"` // node id in this segment -> light bar x, y, w, h
+}
+
+type PlanWindow struct {
+	Rect   [4]float64 `yaml:"rect" json:"rect"`
+	Street string     `yaml:"street" json:"street,omitempty"`
+}
+
+type PlanLabel struct {
+	Text string     `yaml:"text" json:"text"`
+	At   [2]float64 `yaml:"at" json:"at"`
 }
 
 type HeatZone struct {
