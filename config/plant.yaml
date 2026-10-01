@@ -98,6 +98,15 @@ floors:
             name: Освещение
             system: lighting
             control: true
+            # room scheme of the designers (as the HA plan «Проектный»): desks and the lamp over each desk
+            plans:
+              - zone: Проектировщики
+                title: План проектировщиков
+                windows: left
+                street: Аэропорт
+                desks: [[49, 9, 7.6, 27.5], [57.4, 9, 7.6, 27.5], [49, 38, 7.6, 27.5], [57.4, 38, 7.6, 27.5], [49, 67, 7.6, 27.5], [57.4, 67, 7.6, 27.5], [20.5, 38.5, 15, 14], [20.5, 53, 15, 13.5]]
+                green: [[69.5, 5, 2.2, 85]]
+                lamps: {l10: [52.8, 22.7], l5: [61.2, 22.7], l9: [52.8, 51.7], l6: [61.2, 51.7], l8: [52.8, 80.7], l7: [61.2, 80.7], l12: [28, 45.5], l11: [28, 59.7]}
             nodes:
               - {id: l1, name: Линия 1, kind: light, driver: "ha:office", zone: Архитекторы, ref: switch.1}
               - {id: l2, name: Линия 2, kind: light, driver: "ha:office", zone: Архитекторы, ref: switch.2}

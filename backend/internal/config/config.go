@@ -50,6 +50,7 @@ type Segment struct {
 	Control   bool       `yaml:"control" json:"control_default"`
 	Regulator string     `yaml:"regulator" json:"regulator,omitempty"`
 	View      string     `yaml:"view" json:"view,omitempty"` // "windows": curtains drawn as a facade (upper row RT, lower row R)
+	Plans     []RoomPlan `yaml:"plans" json:"plans,omitempty"` // room schemes: desks + lamps (like the HA floor plan)
 	Location  string     `yaml:"-" json:"location"`
 	Nodes     []*Node    `yaml:"nodes" json:"nodes"`
 	Covers    *CoverSpec `yaml:"covers" json:"-"`
@@ -61,6 +62,18 @@ type Segment struct {
 type CoverSpec struct {
 	Driver string            `yaml:"driver"`
 	Groups map[string][2]int `yaml:"groups"`
+}
+
+// RoomPlan: a schematic room drawn by the UI in SCADA style. Coordinates in % of the room
+// (x to the right, y down). Lamps: node id (in this segment) -> [x, y].
+type RoomPlan struct {
+	Zone    string                `yaml:"zone" json:"zone"`
+	Title   string                `yaml:"title" json:"title"`
+	Windows string                `yaml:"windows" json:"windows,omitempty"` // left | right | top | bottom
+	Street  string                `yaml:"street" json:"street,omitempty"`
+	Desks   [][4]float64          `yaml:"desks" json:"desks"`
+	Green   [][4]float64          `yaml:"green" json:"green,omitempty"` // plants / green wall
+	Lamps   map[string][2]float64 `yaml:"lamps" json:"lamps"`
 }
 
 type HeatZone struct {

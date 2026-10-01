@@ -26,8 +26,8 @@ function Pane({ node, st, x, y, w, h, selected, onSelect }) {
       <title>{node.name} ({node.full_id.split(".").pop().toUpperCase()}) — {off ? "нет связи" : st?.value === "closed" ? "закрыта" : st?.value === "open" ? (share > 0.02 ? `открыта на ${Math.round((1 - share) * 100)} %` : "открыта") : st?.value}</title>
       <rect className="ww-glass" x={x} y={y} width={w} height={h} rx="3" />
       {fillH > 0 && <rect className="ww-blind" x={x} y={y} width={w} height={fillH} rx="3" />}
-      {fillH > 6 && Array.from({ length: Math.floor(fillH / 7) }, (_, i) => (
-        <line key={i} className="ww-slat" x1={x + 3} x2={x + w - 3} y1={y + 6 + i * 7} y2={y + 6 + i * 7} />
+      {fillH > 4 && Array.from({ length: Math.floor(fillH / 5) }, (_, i) => (
+        <line key={i} className="ww-slat" x1={x + 2} x2={x + w - 2} y1={y + 4 + i * 5} y2={y + 4 + i * 5} />
       ))}
       <rect className="ww-frame" x={x} y={y} width={w} height={h} rx="3" />
     </g>
@@ -49,9 +49,9 @@ function Zone({ name, nodes, segment, onSelect, selected }) {
     const ids = list.map(([, w]) => (row === "all" ? [w.top, w.bottom] : [w[row]])).flat().filter(Boolean).map((n) => n.full_id);
     ids.forEach((id) => act.command(id, action));
   };
-  const W = 64, GAP = 10, TOP = 46, BOT = 70, PADX = 8;
+  const W = 40, GAP = 7, TOP = 30, BOT = 44, PADX = 6;
   const svgW = PADX * 2 + list.length * W + (list.length - 1) * GAP;
-  const svgH = 16 + TOP + 6 + BOT + 22;
+  const svgH = 12 + TOP + 4 + BOT + 18;
   const rowCtl = (row, label) => (
     <div className="ww-row">
       <span className="ww-row-name">{label}</span>
@@ -61,7 +61,7 @@ function Zone({ name, nodes, segment, onSelect, selected }) {
     </div>
   );
   return (
-    <div className="ww-zone">
+    <div className="ww-zone" style={list.length > 6 ? { gridColumn: "1 / -1" } : undefined}>
       <div className="ww-head">
         <div>
           <div className="ww-title">{area}</div>
@@ -75,14 +75,14 @@ function Zone({ name, nodes, segment, onSelect, selected }) {
       </div>
       <div className="ww-scroll">
         <svg className="ww-facade" width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`}>
-          <rect className="ww-wall" x="0" y="4" width={svgW} height={svgH - 22} rx="8" />
+          <rect className="ww-wall" x="0" y="4" width={svgW} height={svgH - 18} rx="6" />
           {list.map(([k, w], i) => {
             const x = PADX + i * (W + GAP);
             return (
               <g key={k}>
                 {w.top && <Pane node={w.top} st={states[w.top.full_id]} x={x} y={12} w={W} h={TOP} selected={selected === w.top.full_id} onSelect={onSelect} />}
-                {w.bottom && <Pane node={w.bottom} st={states[w.bottom.full_id]} x={x} y={12 + TOP + 6} w={W} h={BOT} selected={selected === w.bottom.full_id} onSelect={onSelect} />}
-                <text className="ww-num" x={x + W / 2} y={svgH - 6} textAnchor="middle">{k}</text>
+                {w.bottom && <Pane node={w.bottom} st={states[w.bottom.full_id]} x={x} y={12 + TOP + 4} w={W} h={BOT} selected={selected === w.bottom.full_id} onSelect={onSelect} />}
+                <text className="ww-num" x={x + W / 2} y={svgH - 4} textAnchor="middle">{k}</text>
               </g>
             );
           })}
