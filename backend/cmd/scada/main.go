@@ -144,7 +144,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr: env.Get("LISTEN", ":8090"),
-		Handler: (&api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
+		Handler: (&api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Box: box, Log: log,
 			WebDir: env.Get("WEB_DIR", "web"), TZ: tz}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

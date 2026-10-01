@@ -67,3 +67,12 @@ func TestWakeForms(t *testing.T) {
 		t.Fatalf("%v", f)
 	}
 }
+
+func TestStreetTemp(t *testing.T) {
+	for _, s := range []string{"Искра какая температура на улице", "сколько градусов на улице"} {
+		in := ParseVoice(s, vn(), WakeForms("Искра"))
+		if in.Action != "query_temp" || len(in.Targets) != 1 || in.Targets[0] != StreetID {
+			t.Errorf("%q: %+v", s, in)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -25,6 +26,11 @@ type voiceSettings struct {
 	Gender  string  `json:"gender"` // female | male — voice and grammar of the answers
 	Voice   string  `json:"voice"`  // preferred browser voice name (e.g. "Microsoft Svetlana Online"); "" = best of the gender
 	Rate    float64 `json:"rate"`   // speech rate 0.7…1.3
+	// TTS: "browser" (the device's own voices) or "yandex" (Yandex SpeechKit neural voices, spoken through SCADA)
+	TTS    string `json:"tts"`
+	YVoice string `json:"yvoice"`              // alena | jane | omazh | filipp | ermil | zahar | madirus
+	YKey   string `json:"yandex_key,omitempty"` // write-only: the API key on save; stored sealed in "voice:yandex_key"
+	HasKey bool   `json:"has_key"`
 }
 
 func (a *API) voiceCfg(ctx context.Context) voiceSettings {
@@ -39,6 +45,15 @@ func (a *API) voiceCfg(ctx context.Context) voiceSettings {
 	if v.Rate < 0.7 || v.Rate > 1.3 {
 		v.Rate = 1
 	}
+	if v.TTS != "yandex" {
+		v.TTS = "browser"
+	}
+	if !yandexVoices[v.YVoice] {
+		v.YVoice = gw(v, "alena", "filipp")
+	}
+	var sealed string
+	ok, _ := a.Store.GetSetting(ctx, yandexKeySetting, &sealed)
+	v.YKey, v.HasKey = "", ok && sealed != ""
 	return v
 }
 
@@ -55,6 +70,8 @@ func (a *API) voiceGet(w http.ResponseWriter, r *http.Request) {
 	cfg := a.voiceCfg(r.Context())
 	writeJSON(w, 200, map[string]any{"enabled": cfg.Enabled, "allowed": cfg.Enabled && sc.user.Voice && sc.user.Role != auth.Viewer,
 		"user_voice": sc.user.Voice, "name": cfg.Name, "gender": cfg.Gender, "voice": cfg.Voice, "rate": cfg.Rate,
+		"tts": map[bool]string{true: "yandex", false: "browser"}[cfg.TTS == "yandex" && cfg.HasKey], "yvoice": cfg.YVoice, "has_key": cfg.HasKey,
+		"tts_choice": cfg.TTS,
 		"summary": sc.user.Role == auth.Admin})
 }
 
@@ -78,6 +95,25 @@ func (a *API) voiceSave(w http.ResponseWriter, r *http.Request) {
 	if v.Rate < 0.7 || v.Rate > 1.3 {
 		v.Rate = 1
 	}
+	if v.TTS != "yandex" {
+		v.TTS = "browser"
+	}
+	if !yandexVoices[v.YVoice] {
+		v.YVoice = gw(v, "alena", "filipp")
+	}
+	if k := strings.TrimSpace(v.YKey); k != "" { // a new key: seal and store separately, never echo back
+		sealed, err := a.Box.Seal(k)
+		if err == nil {
+			err = a.Store.SetSetting(r.Context(), yandexKeySetting, sealed, actor(r).User)
+		}
+		if err != nil {
+			fail(w, 500, err.Error())
+			return
+		}
+		v.HasKey = true
+		ttsCache.reset()
+	}
+	v.YKey = ""
 	if err := a.Store.SetSetting(r.Context(), "voice", v, actor(r).User); err != nil {
 		fail(w, 500, err.Error())
 		return
@@ -168,23 +204,33 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			names = append(names, name(id))
 		}
 		rep.Say = "Уточните, какой: " + strings.Join(names, ", ") + "?"
+	case in.Action == "query_temp" && len(in.Targets) == 0:
+		if in.Location != "" {
+			rep.Say = "В локации «" + p.Locations[in.Location].Name + "» нет датчиков температуры."
+		} else {
+			rep.Say = "Локация не найдена. Скажите, например: «какая температура в кофейне» или «на улице»."
+		}
 	case len(in.Targets) == 0:
 		rep.Say = gw(cfg, "Не нашла", "Не нашёл") + " такой прибор среди доступных вам. Повторите, пожалуйста."
 	case in.Action == "query_temp":
 		var parts []string
 		for _, id := range in.Targets {
-			if st, ok := a.Hub.State(id); ok && st.Num != nil {
-				label := name(id)
-				if n := p.Nodes[id]; n != nil && n.Zone != "" {
-					label = n.Zone
-				}
-				parts = append(parts, fmt.Sprintf("%s %.1f°", label, *st.Num))
+			st, ok := a.Hub.State(id)
+			if !ok || st.Num == nil {
+				continue
 			}
+			label := name(id)
+			if id == core.StreetID {
+				label = "На улице"
+			} else if n := p.Nodes[id]; n != nil && n.Zone != "" && len(in.Targets) > 1 {
+				label = n.Zone
+			}
+			parts = append(parts, label+" "+spokenTemp(*st.Num))
 		}
 		if len(parts) == 0 {
-			rep.Say = "Нет данных о температуре."
+			rep.Say = "Датчики температуры сейчас не отвечают."
 		} else {
-			rep.OK, rep.Say = true, strings.Join(parts, "; ")
+			rep.OK, rep.Say = true, strings.Join(parts, "; ")+"."
 		}
 	case in.Action == "query_on":
 		var on []string
@@ -220,7 +266,7 @@ func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core
 	p := a.Hub.P()
 	act := actor(r)
 	act.Source = "voice"
-	var done, failed []string
+	var done, failed, already []string
 	why := ""
 	for _, id := range in.Targets {
 		n := p.Nodes[id]
@@ -279,6 +325,16 @@ func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core
 			why = "прибор только для контроля"
 			continue
 		}
+		// already in the wanted state: say so instead of sending the command
+		if st, ok := a.Hub.State(id); ok && st.Available {
+			v := strings.ToLower(st.Value)
+			isOn := v == "on" || v == "open" || v == "opening" || (n.Kind == "climate" && v != "off" && v != "")
+			isOff := v == "off" || v == "closed" || v == "closing"
+			if ((cmd.Action == "on" || cmd.Action == "open") && isOn) || ((cmd.Action == "off" || cmd.Action == "close") && isOff) {
+				already = append(already, alreadyPhrase(n.Kind, name(id), cmd.Action))
+				continue
+			}
+		}
 		if err := a.Hub.Command(r.Context(), act, id, cmd); err != nil {
 			failed = append(failed, name(id))
 			switch {
@@ -299,6 +355,18 @@ func (a *API) voiceExecute(r *http.Request, sc scope, cfg voiceSettings, in core
 		"stop": gw(cfg, "Остановила", "Остановил"), "set_speed": gw(cfg, "Поставила", "Поставил") + fmt.Sprintf(" скорость %.0f%%", in.Value),
 		"set_temperature": gw(cfg, "Поставила", "Поставил") + fmt.Sprintf(" %.1f градуса", in.Value)}[in.Action]
 	rep.Done = done
+	if len(already) > 0 {
+		alr := strings.Join(already, ". ") + "."
+		switch {
+		case len(done) == 0 && len(failed) == 0:
+			rep.OK, rep.Say = true, alr
+			return rep
+		case len(failed) == 0:
+			rep.OK = true
+			rep.Say = verb + ": " + strings.Join(done, ", ") + ". " + alr
+			return rep
+		}
+	}
 	switch {
 	case len(done) > 0 && len(failed) == 0:
 		rep.OK = true
@@ -429,4 +497,44 @@ func spokenTime(t time.Time) string {
 		return fmt.Sprintf("%sв %d %s %s", day, hh, map[bool]string{true: "час", false: map[bool]string{true: "часа", false: "часов"}[hh >= 2 && hh <= 4]}[hh == 1], part)
 	}
 	return fmt.Sprintf("%sв %d:%02d", day, h, m)
+}
+
+// alreadyPhrase: «Свет «Икром» уже включён», «Штора «Лаунж 1» уже открыта».
+func alreadyPhrase(kind, name, action string) string {
+	noun, fem := map[string]string{"light": "Свет", "fan": "Вентилятор", "vent": "Вентиляция", "valve": "Клапан", "relay": "Прибор",
+		"cover": "Штора", "climate": "Кондиционер", "select": "Прибор", "preset": "Скорость"}[kind], false
+	if noun == "" {
+		noun = "Прибор"
+	}
+	if kind == "cover" || kind == "vent" || kind == "preset" {
+		fem = true
+	}
+	state := map[string][2]string{"on": {"включён", "включена"}, "off": {"выключен", "выключена"},
+		"open": {"открыт", "открыта"}, "close": {"закрыт", "закрыта"}}[action]
+	w := state[0]
+	if fem {
+		w = state[1]
+	}
+	return noun + " «" + name + "» уже " + w
+}
+
+// spokenTemp: whole degrees with the right word form («21 градус», «22 градуса», «минус 5 градусов») — reads naturally.
+func spokenTemp(v float64) string {
+	n := int(math.Round(v))
+	a := n
+	if a < 0 {
+		a = -a
+	}
+	w := "градусов"
+	switch {
+	case a%100 >= 11 && a%100 <= 14:
+	case a%10 == 1:
+		w = "градус"
+	case a%10 >= 2 && a%10 <= 4:
+		w = "градуса"
+	}
+	if n < 0 {
+		return fmt.Sprintf("минус %d %s", a, w)
+	}
+	return fmt.Sprintf("%d %s", n, w)
 }

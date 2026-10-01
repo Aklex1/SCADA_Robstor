@@ -259,9 +259,20 @@ func ParseVoice(text string, nodes []VoiceNode, wake []string) VoiceIntent {
 		}
 		return in
 	case "query_temp":
+		if in.Location == "" && (strings.Contains(joined, " улиц") || strings.Contains(joined, " снаружи") || strings.Contains(joined, " за окном") || strings.Contains(joined, " наружн")) {
+			in.Targets = []string{StreetID}
+			return in
+		}
 		for _, n := range pool {
 			if n.Kind == "sensor" && (n.Unit == "°C" || n.Unit == "") && (len(target) == 0 || matchScore(target, n) > 0) {
 				in.Targets = append(in.Targets, n.ID)
+			}
+		}
+		if len(in.Targets) == 0 { // no room sensors: the air conditioners' own room temperature
+			for _, n := range pool {
+				if n.Kind == "climate" && (len(target) == 0 || matchScore(target, n) > 0) {
+					in.Targets = append(in.Targets, n.ID)
+				}
 			}
 		}
 		return in

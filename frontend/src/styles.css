@@ -447,3 +447,49 @@ input.toggle:disabled { opacity: .5; cursor: default; }
 .voice-wake-text { font-size: 16px; }
 .voice-wake-heard { font-size: 14px; color: var(--muted); max-width: 420px; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .voice-wake, .voice-wake-orb .ring, .voice-wake-bars span { animation: none; } }
+
+/* ---------- voice dock: Material 3 style extended FABs + assistant mic orb */
+:root { --vgrad: linear-gradient(135deg, #4c9cff 0%, #7b6cff 55%, #b15cff 100%); }
+.vdock { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; align-items: center; gap: 12px; }
+.vbtn { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px 0 16px; border-radius: 16px; border: 0;
+  font-size: 15px; font-weight: 600; letter-spacing: .1px; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0,0,0,.25), 0 6px 16px rgba(0,0,0,.22); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
+.vbtn:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(0,0,0,.25), 0 10px 24px rgba(0,0,0,.28); }
+.vbtn:active { transform: translateY(0) scale(.98); }
+.vbtn.tonal { background: color-mix(in srgb, var(--blue) 14%, var(--panel)); color: var(--text); border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--border2)); }
+.vbtn.tonal svg { color: var(--blue); }
+.vbtn.tonal.stop { background: color-mix(in srgb, var(--red) 16%, var(--panel)); border-color: color-mix(in srgb, var(--red) 45%, var(--border2)); }
+.vbtn.tonal.stop svg { color: var(--red); }
+.vbtn.primary { background: var(--vgrad); color: #fff; box-shadow: 0 6px 22px color-mix(in srgb, #7b6cff 45%, transparent); }
+.vbtn.primary.live { background: linear-gradient(135deg, #ff5f6d, #ff8a5c); box-shadow: 0 6px 22px color-mix(in srgb, #ff5f6d 50%, transparent); }
+/* desktop mic orb */
+.vfab { position: relative; width: 60px; height: 60px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer;
+  color: #fff; background: var(--vgrad); box-shadow: 0 8px 24px color-mix(in srgb, #7b6cff 50%, transparent), inset 0 1px 0 rgba(255,255,255,.35);
+  transition: transform .15s ease; }
+.vfab:hover { transform: scale(1.06); }
+.vfab-ring { position: absolute; inset: -5px; border-radius: 50%; border: 2px solid transparent; opacity: 0; }
+.vfab.live .vfab-ring { opacity: 1; border-color: #7b6cff; animation: vRing 1.6s ease-out infinite; }
+.vfab.live { animation: vBreath 2.4s ease-in-out infinite; }
+@keyframes vRing { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(1.45); opacity: 0; } }
+@keyframes vBreath { 0%,100% { box-shadow: 0 8px 24px color-mix(in srgb, #7b6cff 45%, transparent); } 50% { box-shadow: 0 8px 34px color-mix(in srgb, #b15cff 70%, transparent); } }
+/* equalizer inside the mobile button while listening */
+.veq { display: inline-flex; gap: 3px; align-items: center; height: 20px; }
+.veq i { width: 3px; height: 6px; border-radius: 2px; background: #fff; animation: wakeBar .8s ease-in-out infinite; }
+/* phones / tablets: bottom bar with safe area, big primary action for the thumb */
+.vdock.touch { left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); justify-content: center; gap: 10px;
+  background: linear-gradient(to top, color-mix(in srgb, var(--bg, #0b1118) 88%, transparent) 60%, transparent); }
+.vdock.touch .vbtn { height: 56px; border-radius: 28px; font-size: 16px; }
+.vdock.touch .vbtn.primary { flex: 1; max-width: 420px; justify-content: center; }
+.vdock.touch .vbtn.tonal { padding: 0 16px; }
+.voice-panel { border-radius: 18px; }
+.voice-panel.touch { bottom: calc(86px + env(safe-area-inset-bottom)); }
+body:has(.vdock.touch) main { padding-bottom: 96px; }
+@media (prefers-reduced-motion: reduce) { .vfab.live, .vfab.live .vfab-ring, .veq i { animation: none; } }
+
+/* voice: «сверяю данные» */
+.voice-answer.wait { color: var(--muted, #8a94a6); }
+.vthink { display: inline-flex; gap: 4px; }
+.vthink i { width: 7px; height: 7px; border-radius: 50%; background: linear-gradient(135deg, #4c9cff, #b15cff); animation: vthink 1s ease-in-out infinite; }
+.vthink i:nth-child(2) { animation-delay: .15s; }
+.vthink i:nth-child(3) { animation-delay: .3s; }
+@keyframes vthink { 0%, 80%, 100% { transform: scale(.5); opacity: .4; } 40% { transform: scale(1); opacity: 1; } }

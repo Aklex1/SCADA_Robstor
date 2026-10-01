@@ -5,7 +5,7 @@
 //  - phone / tablet: a sticky button «Голосовая команда» — press and speak.
 //  - system admin: a sticky button «Сводка 24 часа» — the last day's serious events read aloud.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api.js";
+import { api, getToken } from "../api.js";
 import { useStore } from "../store.jsx";
 
 const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -44,24 +44,94 @@ export function pickVoice(cfg) {
     || vs.find((v) => !avoid.test(v.name)) || vs[0] || null;
 }
 
-export function speak(text, cfg) {
-  try {
-    if (!window.speechSynthesis || !text) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/[«»]/g, ""));
-    u.lang = "ru-RU";
-    const v = pickVoice(cfg);
-    if (v) u.voice = v;
-    u.rate = cfg?.rate || 1;
-    u.pitch = cfg?.gender === "male" ? 0.95 : 1.05;
-    window.speechSynthesis.speak(u);
-  } catch {}
+// Speech output. cfg.tts === "yandex": natural neural voice synthesized by SCADA (Yandex SpeechKit),
+// otherwise — or if that fails — the device's own voices. Phrases can be queued («Одну секунду…» then
+// the answer); stopSpeaking() cuts everything.
+let speakGen = 0;
+let speakChain = Promise.resolve();
+let cutCurrent = null; // ends the phrase being spoken now
+const keepUtter = new Set(); // Chrome drops utterances collected by GC mid-speech (silence) — keep them
+
+function sayBrowser(text, cfg) {
+  return new Promise((done) => {
+    const ss = window.speechSynthesis;
+    if (!ss) return done();
+    // Chrome's network voices cut long phrases: speak sentence by sentence
+    const parts = text.match(/[^.!?;]+[.!?;]*/g)?.map((x) => x.trim()).filter(Boolean) || [text];
+    let i = 0, timer = null;
+    const finish = () => { clearInterval(timer); cutCurrent = null; done(); };
+    cutCurrent = () => { try { ss.cancel(); } catch {} finish(); };
+    const next = () => {
+      if (i >= parts.length) return finish();
+      const u = new SpeechSynthesisUtterance(parts[i++]);
+      u.lang = "ru-RU";
+      const v = pickVoice(cfg);
+      if (v) u.voice = v;
+      u.rate = cfg?.rate || 1;
+      u.pitch = cfg?.gender === "male" ? 0.95 : 1.05;
+      keepUtter.add(u);
+      u.onend = u.onerror = () => { keepUtter.delete(u); next(); };
+      ss.speak(u);
+    };
+    timer = setInterval(() => { if (ss.paused) ss.resume(); }, 2000); // Chrome stalls after ~15 s otherwise
+    next();
+  });
+}
+
+async function sayServer(text, cfg) {
+  const res = await fetch("/api/voice/tts", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + getToken() },
+    body: JSON.stringify({ text, voice: cfg?.yvoice || "" }),
+  });
+  if (!res.ok) throw new Error("tts " + res.status);
+  const url = URL.createObjectURL(await res.blob());
+  await new Promise((done, fail) => {
+    const au = new Audio(url);
+    const finish = () => { cutCurrent = null; URL.revokeObjectURL(url); done(); };
+    cutCurrent = () => { au.pause(); finish(); };
+    au.onended = finish;
+    au.onerror = () => { cutCurrent = null; URL.revokeObjectURL(url); fail(new Error("audio")); };
+    au.play().catch((e) => { cutCurrent = null; URL.revokeObjectURL(url); fail(e); });
+  });
+}
+
+let speakingNow = 0;
+export const isSpeaking = () => speakingNow > 0 || !!window.speechSynthesis?.speaking;
+
+export function speak(text, cfg, { queue = false } = {}) {
+  if (!text) return Promise.resolve();
+  if (!queue) stopSpeaking();
+  const gen = speakGen;
+  const clean = text.replace(/[«»]/g, "").replace(/°/g, " градусов");
+  speakChain = speakChain.then(async () => {
+    if (gen !== speakGen) return;
+    speakingNow++;
+    try {
+      if (cfg?.tts === "yandex") {
+        try { await sayServer(clean, cfg); return; } catch { if (gen !== speakGen) return; }
+      }
+      await sayBrowser(clean, cfg);
+    } finally { speakingNow--; }
+  }).catch(() => {});
+  return speakChain;
 }
 
 // «Искра, стоп» — stop talking (handled in the browser, nothing goes to the server)
 const STOP_RE = /^\s*(стоп|хватит|замолчи|молчи|тише|перестань|отмена|достаточно|прекрати)[\s.!]*$/i;
 
-export function stopSpeaking() { try { window.speechSynthesis?.cancel(); } catch {} }
+export function stopSpeaking() { speakGen++; try { cutCurrent?.(); } catch {} try { window.speechSynthesis?.cancel(); } catch {} }
+
+const IconMic = ({ size = 22 }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" /></svg>
+);
+const IconReport = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1Z" /><path d="M16 5h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2" />
+    <path d="M9 12h6M9 16h4" /><circle cx="17.5" cy="17.5" r="0" />
+  </svg>
+);
+const IconStop = () => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" /></svg>;
+const Eq = () => <span className="veq" aria-hidden>{[0, 1, 2, 3].map((i) => <i key={i} style={{ animationDelay: `${i * 0.13}s` }} />)}</span>;
 
 function getPref(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v === "1"; } catch { return d; } }
 function setPref(k, v) { try { localStorage.setItem(k, v ? "1" : "0"); } catch {} }
@@ -107,23 +177,33 @@ export default function VoiceAssistant() {
 
   const [speaking, setSpeaking] = useState(false);
   useEffect(() => { // show «Стоп» while the assistant talks
-    const t = setInterval(() => setSpeaking(!!window.speechSynthesis?.speaking), 300);
+    const t = setInterval(() => setSpeaking(isSpeaking()), 300);
     return () => clearInterval(t);
   }, []);
+
+  // questions that need fresh data: say «Одну секунду, сверяю данные» right away and show it
+  const QUERY_RE = /температур|градус|сколько|что включено|что работает|что горит|сводк/i;
+  const [thinking, setThinking] = useState(false);
+  const friendly = (e) => (e?.status ? e.message : "Нет связи с сервером SCADA. Повторите, пожалуйста, через пару секунд.");
 
   const send = async (text) => {
     const t = text.trim();
     if (!t) return;
     setHeard(t);
     if (STOP_RE.test(t)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); return; }
+    const query = QUERY_RE.test(t);
+    setThinking(true);
+    setAnswer({ ok: true, say: "Одну секунду, сверяю данные…", wait: true });
+    if (query) speak("Одну секунду, сверяю данные", cfgRef.current);
     try {
       const r = await api("/api/voice/command", { method: "POST", body: { text: t } });
       setAnswer(r);
-      speak(r.say, cfgRef.current);
+      speak(r.say, cfgRef.current, { queue: query });
     } catch (e) {
-      setAnswer({ ok: false, say: e.message });
-      speak(e.message, cfgRef.current);
-    }
+      const msg = friendly(e);
+      setAnswer({ ok: false, say: msg });
+      speak(msg, cfgRef.current, { queue: query });
+    } finally { setThinking(false); }
   };
 
   const listen = (continuous) => {
@@ -182,12 +262,15 @@ export default function VoiceAssistant() {
   const summary = async () => {
     setPanel(true);
     setHeard("Сводка за 24 часа");
-    setAnswer({ ok: true, say: "Готовлю сводку…" });
+    setAnswer({ ok: true, say: "Одну секунду, собираю сводку…", wait: true });
+    setThinking(true);
+    speak("Одну секунду, собираю сводку", cfgRef.current);
     try {
       const r = await api("/api/voice/summary");
       setAnswer({ ok: true, say: r.say, lines: r.lines });
-      speak(r.say, cfgRef.current);
-    } catch (e) { setAnswer({ ok: false, say: e.message }); }
+      speak(r.say, cfgRef.current, { queue: true });
+    } catch (e) { const m = friendly(e); setAnswer({ ok: false, say: m }); speak(m, cfgRef.current, { queue: true }); }
+    finally { setThinking(false); }
   };
 
   const showSummary = !!voice?.summary;
@@ -196,31 +279,35 @@ export default function VoiceAssistant() {
 
   return (
     <>
-      {awake && (
+      {(awake || thinking) && (
         <div className="voice-wake" role="status" aria-live="polite">
           <div className="voice-wake-orb">
             <span className="ring r1" /><span className="ring r2" /><span className="ring r3" />
             <svg viewBox="0 0 24 24" width="38" height="38" aria-hidden><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" /></svg>
           </div>
           <div className="voice-wake-bars">{[0, 1, 2, 3, 4].map((i) => <span key={i} style={{ animationDelay: `${i * 0.12}s` }} />)}</div>
-          <div className="voice-wake-text"><b>{name}</b> слушает…</div>
+          <div className="voice-wake-text"><b>{name}</b> {thinking ? "сверяет данные…" : "слушает…"}</div>
           {heard && <div className="voice-wake-heard">«{heard.replace(wakeRe, "")}»</div>}
         </div>
       )}
-      <div className={"voice-dock" + (touch ? " touch" : "")}>
+      <div className={"vdock" + (touch ? " touch" : "")}>
         {showSummary && (speaking ? (
-          <button className="voice-pill" onClick={stopSpeaking} title={`или скажите «${name}, стоп»`}>■ Стоп</button>
-        ) : (
-          <button className="voice-pill" onClick={summary} title="Озвучить серьёзные события за последние 24 часа">📋 Сводка 24 часа</button>
-        ))}
-        {allowed && (touch ? (
-          <button className={"voice-pill main" + (listening ? " on" : "")} onClick={() => { setPanel(true); if (secure) { wake(10000); listen(false); } }}>
-            🎙 {listening ? "Говорите…" : "Голосовая команда"}
+          <button className="vbtn tonal stop" onClick={stopSpeaking} title={`или скажите «${name}, стоп»`}>
+            <IconStop /><span>Стоп</span>
           </button>
         ) : (
-          <button className={"voice-fab" + (listening ? " on" : "")} onClick={() => setPanel((p) => !p)}
+          <button className="vbtn tonal" onClick={summary} title="Озвучить серьёзные события за последние 24 часа">
+            <IconReport /><span>{touch ? "Сводка" : "Сводка 24 ч"}</span>
+          </button>
+        ))}
+        {allowed && (touch ? (
+          <button className={"vbtn primary" + (listening ? " live" : "")} onClick={() => { setPanel(true); if (secure) { wake(10000); listen(false); } }}>
+            {listening ? <Eq /> : <IconMic />}<span>{listening ? "Говорите…" : "Голосовая команда"}</span>
+          </button>
+        ) : (
+          <button className={"vfab" + (listening ? " live" : "")} onClick={() => setPanel((p) => !p)} aria-label={`Голосовой помощник «${name}»`}
             title={listening ? `Слушаю — скажите «${name}, …»` : `Голосовой помощник «${name}»`}>
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z" /></svg>
+            <span className="vfab-ring" /><IconMic size={26} />
           </button>
         ))}
       </div>
@@ -247,8 +334,8 @@ export default function VoiceAssistant() {
           )}
           <div className="voice-heard">{heard ? `«${heard}»` : touch ? "Нажмите «Голосовая команда» и скажите" : ""}</div>
           {answer && (
-            <div className={"voice-answer " + (answer.ok ? "ok" : "bad")}>
-              {answer.lines?.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : answer.say}
+            <div className={"voice-answer " + (answer.wait ? "wait" : answer.ok ? "ok" : "bad")}>
+              {answer.wait ? <span className="row" style={{ gap: 10 }}><span className="vthink" aria-hidden><i /><i /><i /></span>{answer.say}</span> : answer.lines?.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : answer.say}
             </div>
           )}
           {allowed && (

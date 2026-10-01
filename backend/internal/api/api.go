@@ -23,6 +23,7 @@ import (
 	"scada/internal/config"
 	"scada/internal/core"
 	"scada/internal/drivers"
+	"scada/internal/secret"
 	"scada/internal/store"
 	"scada/internal/telegram"
 )
@@ -38,6 +39,7 @@ type API struct {
 	CtrlBackups *core.CtrlBackups
 	Auth        *auth.Auth
 	Store       *store.Store
+	Box         *secret.Box
 	Log         *slog.Logger
 	WebDir      string
 	TZ          *time.Location
@@ -102,6 +104,7 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("GET /api/voice", a.voiceGet)
 	priv.HandleFunc("PUT /api/voice", a.need(auth.Admin, a.voiceSave))
 	priv.HandleFunc("POST /api/voice/command", a.voiceCommand)
+	priv.HandleFunc("POST /api/voice/tts", a.voiceTTS)
 	priv.HandleFunc("GET /api/voice/summary", a.need(auth.Admin, a.voiceSummary))
 	priv.HandleFunc("GET /api/controller-backups", a.need(auth.Admin, a.ctrlBackupList))
 	priv.HandleFunc("PUT /api/controller-backups/{id}", a.need(auth.Admin, a.ctrlBackupSave))
