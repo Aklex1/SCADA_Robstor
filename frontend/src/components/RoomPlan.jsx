@@ -97,7 +97,8 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
           const label = shortName(n.name);
           // beside a vertical bar (to the left), above a horizontal bar, a cloud or a group of spots
           const inside = shape === "cloud"; // a cloud carries its name inside
-          const lx = vertical ? x - fs * 0.4 : x + w / 2;
+          const leftHalf = x + w / 2 < vx + vw / 2; // a vertical bar on the left wall gets its label on the right
+          const lx = vertical ? (leftHalf ? x + w + fs * 0.4 : x - fs * 0.4) : x + w / 2;
           const ly = inside ? y + h / 2 + fs * 0.35 : vertical ? y + h / 2 + fs * 0.35 : y - fs * 0.45;
           return (
             <g key={n.full_id} className={"rp-lamp" + (on ? " on" : "") + (off ? " offline" : "") + (selected === n.full_id ? " selected" : "")}
@@ -107,7 +108,7 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
               {shape === "cloud" && <path className="rp-bar" d={cloudPath(x, y, w, h)} />}
               {shape === "dots" && DOTS.map(([dx, dy], i) => <circle key={i} className="rp-bar" cx={x + dx * w} cy={y + dy * h} r={Math.min(w, h) / 11} />)}
               {shape === "bar" && <rect className="rp-bar" x={x} y={y} width={w} height={h} rx={Math.min(16, Math.min(w, h) / 2)} />}
-              <text className={"rp-lamp-label" + (inside ? " inside" : "")} fontSize={inside ? fs * 0.85 : fs} x={lx} y={ly} textAnchor={vertical ? "end" : "middle"}>{label}</text>
+              <text className={"rp-lamp-label" + (inside ? " inside" : "")} fontSize={inside ? fs * 0.85 : fs} x={lx} y={ly} textAnchor={vertical ? (leftHalf ? "start" : "end") : "middle"}>{label}</text>
             </g>
           );
         })}

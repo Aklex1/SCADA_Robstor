@@ -139,6 +139,8 @@ floors:
                   spots: [300, 395, 115, 115]
                   plotter: [48, 652, 160, 18]
                   mirror: [560, 712, 18, 215]
+                  tracks: [42, 150, 16, 420]
+                  shelving: [560, 150, 18, 420]
                 shapes: {cloud_left: cloud, cloud_center: cloud, spots: dots}
             nodes:
               - {id: l1, name: Линия 1, kind: light, driver: "ha:office", zone: Архитекторы, ref: switch.1}
