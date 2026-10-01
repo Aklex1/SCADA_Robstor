@@ -348,6 +348,7 @@ export default function VoiceAssistant() {
     r.onend = () => {
       if (rec.current !== r) return; // replaced by a fresh session
       setListening(false);
+      if (!continuous) { rec.current = null; sleep(600); return; } // phone: one phrase per press
       if (continuous && alwaysRef.current) setTimeout(() => { if (rec.current === r) listen(true); }, 300);
     };
     r.onerror = (e) => {
@@ -355,7 +356,18 @@ export default function VoiceAssistant() {
     };
     rec.current = r;
     setListening(true);
-    try { r.start(); } catch {}
+    try { r.start(); } catch { setListening(false); }
+    // phone: Chrome sometimes never ends a session — give up after 12 s
+    if (!continuous) setTimeout(() => { if (rec.current === r) stopListen(); }, 12000);
+  };
+
+  // the second press on «Голосовая команда»: stop listening (what was said is still sent)
+  const stopListen = () => {
+    const r = rec.current;
+    try { r?.stop(); } catch {}
+    setTimeout(() => { // stop() did not end it: cut
+      if (rec.current === r) { try { r?.abort(); } catch {} rec.current = null; setListening(false); sleep(300); }
+    }, 1500);
   };
 
   // PC: ask for the microphone right away, then listen for the name
@@ -417,8 +429,9 @@ export default function VoiceAssistant() {
           </button>
         ))}
         {allowed && (touch ? (
-          <button className={"vbtn primary" + (listening ? " live" : "")} onClick={() => { setPanel(true); if (secure) { wake(10000); listen(false); } }}>
-            {listening ? <Eq /> : <IconMic />}<span>{listening ? "Говорите…" : "Голосовая команда"}</span>
+          <button className={"vbtn primary" + (listening ? " live" : "")}
+            onClick={() => { setPanel(true); if (!secure) return; if (listening) stopListen(); else { wake(10000); listen(false); } }}>
+            {listening ? <Eq /> : <IconMic />}<span>{listening ? "Говорите… · Стоп" : "Голосовая команда"}</span>
           </button>
         ) : (
           <button className={"vfab" + (listening ? " live" : "")} onClick={() => setPanel((p) => !p)} aria-label={`Голосовой помощник «${name}»`}
