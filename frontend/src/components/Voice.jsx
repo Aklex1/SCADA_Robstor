@@ -277,7 +277,7 @@ export default function VoiceAssistant() {
     const handled = new Set();
     // a command said in parts («освещение разработчики» … «включи»): the part without a verb waits for the rest
     const VERB_RE = /(включ|выключ|отключ|зажг|погас|потуш|запуст|откр|закр|подним|опуст|останов|стоп|постав|установ|выстав|сдела|измен|какая|какой|сколько|что|отмен|верни|^\s*да|^\s*нет|помощ|помоги|умееш|можешь|команд|подтвержд|выполня|давай|конечно|не надо|отстав)/i;
-    let carry = "";
+    let carry = "", carryIdx = -1;
     let quietTimer = null;
     // «…? Скажите да или нет»: listen for the answer without the name
     const after = (rep) => (rep?.confirm ? wake(15000) : sleep());
@@ -293,13 +293,14 @@ export default function VoiceAssistant() {
       if (STOP_RE.test(cmd)) { stopSpeaking(); setAnswer({ ok: true, say: "Остановлено" }); sleep(600); return; }
       if (isSpeaking()) return; // the assistant hears itself — only «стоп» counts while it talks
       setPanel(true);
-      if (named) carry = ""; // a new command starts with the name
+      if (named || idx === carryIdx) carry = ""; // the name starts anew; the same result already contains the carried part
       const full = (carry + " " + cmd).trim();
       if (!full) { setAnswer({ ok: true, say: "Слушаю…" }); chime(); wake(); return; }
       if (!VERB_RE.test(full) && full.split(/\s+/).length < 8) { // no action yet: wait for «включи»
-        carry = full; setHeard(full + " …"); wake(); return;
+        carry = full; carryIdx = idx; handled.delete(idx); // Chrome may continue this very result with «…включи»
+        setHeard(full + " …"); wake(); return;
       }
-      carry = "";
+      carry = ""; carryIdx = -1;
       send(full).then(after, () => sleep());
     };
     r.onresult = (e) => {
