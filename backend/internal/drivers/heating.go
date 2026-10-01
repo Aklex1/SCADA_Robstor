@@ -60,6 +60,7 @@ const (
 type vfdState struct {
 	freq, status, fault, outFreq, current int // -1 = not read yet
 	online                                bool
+	startFailed                           bool // did not start after 2 fault resets (cleared when running)
 }
 
 type z2mDevice struct {
@@ -278,6 +279,9 @@ func (h *Heating) onModbus(base, rest, payload string, sink Sink) {
 			v.freq = val
 		case vfdRegStatus:
 			v.status = val
+			if val&1 != 0 {
+				v.startFailed = false
+			}
 		case vfdRegFault:
 			v.fault = val
 		case vfdRegOutFreq:
@@ -317,7 +321,7 @@ func (h *Heating) vfdUpdate(key string, bridgeOn bool) Update {
 	if v.status&1 != 0 { // bit 0: running
 		val = "on"
 	}
-	attrs := map[string]any{"status": v.status, "vfd_fault": v.status&0x10 != 0, "vfd_warning": v.status&0x40 != 0}
+	attrs := map[string]any{"status": v.status, "vfd_fault": v.status&0x10 != 0, "vfd_warning": v.status&0x40 != 0, "start_failed": v.startFailed}
 	if v.fault > 0 {
 		attrs["fault_code"] = v.fault
 	}
@@ -404,6 +408,16 @@ func (h *Heating) vfdStartWatch(base, slave string, set func(string, int, int) e
 		}
 	}
 	h.log.Error("vfd still not running after 2 fault resets", "vfd", key)
+	h.mu.Lock()
+	if v := h.vfds[key]; v != nil {
+		v.startFailed = true
+	}
+	u := h.vfdUpdate(key, h.bridges[base])
+	sink := h.sink
+	h.mu.Unlock()
+	if sink != nil {
+		sink(u) // -> alarm «ПЧ не запустился»
+	}
 }
 
 // Browse: mapped heating relays, raw relays and Zigbee devices of this JetHub.

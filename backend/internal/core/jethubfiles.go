@@ -14,14 +14,14 @@ for v in /opt/*/venv; do [ -x "$v/bin/pip" ] && "$v/bin/pip" freeze > "$(dirname
 apps=""
 for d in /opt/*; do
   [ -d "$d" ] || continue
-  case "$(basename "$d")" in zigbee2mqtt|flasher|containerd) continue;; esac
+  case "$(basename "$d")" in zigbee2mqtt|flasher|containerd|*venv*) continue;; esac
   apps="$apps ${d#/}"
 done
 units=""
 for u in /etc/systemd/system/*.service; do [ -f "$u" ] && [ ! -L "$u" ] && units="$units ${u#/}"; done
 extra=""
 [ -d /opt/zigbee2mqtt/data ] && extra="opt/zigbee2mqtt/data"
-tar czf - --exclude='*/venv' --exclude='*/node_modules' --exclude='*.log' --exclude='*/log' --exclude='*/__pycache__' \
+tar czf - --exclude='*/venv' --exclude='*venv*' --exclude='*.example.*' --exclude='*/node_modules' --exclude='*.log' --exclude='*/log' --exclude='*/__pycache__' \
   etc/mosquitto $apps $units $extra 2>/dev/null
 `
 

@@ -110,6 +110,21 @@ func (a *Alarms) evaluate(ctx context.Context) {
 				message: fmt.Sprintf("%s: нет связи с устройством", n.Name)})
 			continue
 		}
+		// VFDs behind the Modbus bridge: fault bit / code, and "did not start after 2 fault resets"
+		if st.Available {
+			if f, _ := st.Attrs["vfd_fault"].(bool); f {
+				code := ""
+				if c, ok := st.Attrs["fault_code"]; ok && fmt.Sprint(c) != "0" {
+					code = fmt.Sprintf(" (код неисправности %v)", c)
+				}
+				conds = append(conds, cond{code: "vfd:" + id, severity: "major", node: id, location: n.Location, delay: 5 * time.Second,
+					message: fmt.Sprintf("%s: авария частотного преобразователя%s", n.Name, code)})
+			}
+			if sf, _ := st.Attrs["start_failed"].(bool); sf {
+				conds = append(conds, cond{code: "vfdstart:" + id, severity: "major", node: id, location: n.Location,
+					message: fmt.Sprintf("%s: ПЧ не запустился после 2 сбросов аварии — нужна проверка на месте", n.Name)})
+			}
+		}
 		r := n.Alarm
 		if r == nil || !st.Available {
 			continue

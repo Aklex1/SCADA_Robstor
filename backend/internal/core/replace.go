@@ -87,11 +87,13 @@ func inspectTar(tgz []byte, s *BackupSet) {
 		case strings.HasPrefix(name, "etc/systemd/system/") && strings.HasSuffix(name, ".service"):
 			s.Units = append(s.Units, strings.TrimPrefix(name, "etc/systemd/system/"))
 		}
-		if h.Typeflag == tar.TypeReg && h.Size < 1<<20 && (strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".yaml") ||
+		if h.Typeflag == tar.TypeReg && h.Size < 1<<20 && !strings.Contains(name, ".example.") && !strings.Contains(name, ".bak") && (strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".yaml") ||
 			strings.HasSuffix(name, ".py") || strings.HasSuffix(name, ".service")) {
 			b, _ := io.ReadAll(tr)
 			for _, m := range portRe.FindAllString(string(b), -1) {
-				ports[m] = true
+				if !strings.Contains(m, "XXX") {
+					ports[m] = true
+				}
 			}
 		}
 	}
