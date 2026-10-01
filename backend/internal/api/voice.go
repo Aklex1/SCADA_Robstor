@@ -358,7 +358,7 @@ func (a *API) voiceCommand(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rep.OK, rep.Confirm = true, true
-		rep.Say = verb + " " + what + "? Скажите «да» или «нет»."
+		rep.Say = verb + " " + what + "? Да или нет?"
 	default:
 		voicePending.take(actor(r).User)
 		rep = a.voiceExecute(r, sc, cfg, in, name)
