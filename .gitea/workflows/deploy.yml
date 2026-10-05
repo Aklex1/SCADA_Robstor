@@ -16,7 +16,6 @@ jobs:
       - name: Copy project files to server
         uses: appleboy/scp-action@v0.1.7
         with:
-          debug: true
           host: ${{ vars.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           port: ${{ secrets.SSH_PORT }}
@@ -35,4 +34,6 @@ jobs:
             cd ${{ secrets.DEPLOY_PATH }}
             echo "DB_PASSWORD=${{ secrets.DB_PASSWORD }}" > .env
             echo "ADMIN_PASSWORD=${{ secrets.ADMIN_PASS }}" >> .env
+            sudo mkdir -p data
+            sudo chown -R 1000:1000 data
             sudo docker compose up -d --build
