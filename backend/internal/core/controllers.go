@@ -37,6 +37,7 @@ var ControllerTypes = []map[string]string{
 	{"type": "ha", "title": "Home Assistant", "url_hint": "http://172.16.50.XX:8123", "secret": "Долгосрочный токен (профиль → Безопасность)"},
 	{"type": "jethub_mqtt", "title": "JetHome / JetHub — MQTT (Zigbee2MQTT, Modbus-мост SCADA)", "url_hint": "tcp://172.16.55.XX:1883", "secret": "Пароль MQTT (если есть)"},
 	{"type": "kitchen_vent", "title": "JetHub — веб-приложение вентиляции", "url_hint": "http://172.16.55.XX:5000", "secret": ""},
+	{"type": "modbus", "title": "Modbus TCP — шлюз RS-485/Ethernet или промежуточный контроллер", "url_hint": "tcp://IP:502 (Modbus TCP) или rtu+tcp://IP:4001 (RTU через TCP); ?poll=5", "secret": ""},
 }
 
 var ErrController = errors.New("контроллер")
@@ -61,6 +62,12 @@ func (c *Controllers) build(s store.Controller, plain string) (drivers.Driver, e
 		return drivers.NewJetHubMQTT(s.ID, s.URL, s.Username, plain, s.Bridge, c.log), nil
 	case "kitchen_vent":
 		return drivers.NewKitchenNamed(s.ID, s.URL, c.log), nil
+	case "modbus":
+		d, err := drivers.NewModbus(s.ID, s.URL, c.log)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrController, err)
+		}
+		return d, nil
 	}
 	return nil, fmt.Errorf("%w: неизвестный тип %q", ErrController, s.Type)
 }

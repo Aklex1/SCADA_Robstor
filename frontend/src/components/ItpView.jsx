@@ -124,6 +124,7 @@ export default function ItpView({ segment }) {
   const [busy, setBusy] = useState(false);
   const [showIO, setShowIO] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showSrc, setShowSrc] = useState(false);
   const id = (k) => `${segment.full_id}.${k}`;
   const v = useMemo(() => ({
     st: (k) => states[id(k)],
@@ -160,6 +161,7 @@ export default function ItpView({ segment }) {
         <span className="itp-chip">наружный воздух <b>{fmt(v.num("t_out"))}°C</b></span>
         <span className="itp-chip">сезон: <b>{v.word("di") == null ? "—" : v.bit("di", 3) ? "Лето" : "Зима"}</b> <span className="muted">(вход DI4)</span></span>
         <span style={{ flex: 1 }} />
+        {can(user, "admin") && <button className={"small-btn " + (showSrc ? "primary" : "ghost")} onClick={() => setShowSrc(!showSrc)}>⚙ Источник данных</button>}
         <button className={"small-btn " + (showHelp ? "primary" : "ghost")} onClick={() => setShowHelp(!showHelp)}>❓ Справка</button>
         {!canCtl && <span className="muted" style={{ fontSize: 12 }}>управление: {control[segment.full_id] ? "нужны права оператора" : "раздел «только наблюдение» — разрешите управление в шапке раздела"}</span>}
         {genAlarm && <button className="danger small-btn" disabled={!canCtl || busy} onClick={async () => {
@@ -168,6 +170,7 @@ export default function ItpView({ segment }) {
         }}>⟲ Сбросить аварии</button>}
       </div>
 
+      {showSrc && <ItpSource segment={segment} onClose={() => setShowSrc(false)} />}
       {showHelp && <div className="itp-settings"><ItpHelp /></div>}
 
       {activeAlarms.length > 0 && (
@@ -304,5 +307,52 @@ function Field({ v, onSave, disabled }) {
         onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEdit(false); }} />
       {edit && <button className="primary small-btn" disabled={disabled} onClick={save}>✓</button>}
     </span>
+  );
+}
+
+// admin: where the regulator is read from — Home Assistant (its modbus hub) or a SCADA «Modbus TCP» controller
+// (an RS-485/Ethernet converter or an intermediate controller), the device address and a register offset.
+function ItpSource({ segment, onClose }) {
+  const { toast } = useStore();
+  const [d, setD] = useState(null);
+  const [f, setF] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api(`/api/itp/${segment.full_id}/source`).then((r) => {
+      setD(r);
+      setF({ driver: r.device.driver, hub: r.device.hub || "", slave: r.device.slave || 1, offset: r.device.offset || 0 });
+    }).catch((e) => toast(e.message, "error"));
+  }, []);
+  if (!d || !f) return <div className="itp-settings muted">Загрузка…</div>;
+  const ctrl = (d.controllers || []).find((c) => c.ID === f.driver);
+  const save = async () => {
+    if (!confirm("Сменить источник данных ИТП? Показания и команды пойдут через выбранный контроллер.")) return;
+    setBusy(true);
+    try { await api(`/api/itp/${segment.full_id}/source`, { method: "PUT", body: { ...f, slave: Number(f.slave), offset: Number(f.offset) } }); toast("Сохранено, источник переключён"); onClose(); }
+    catch (e) { toast(e.message, "error"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="itp-settings">
+      <div className="row" style={{ justifyContent: "space-between" }}><b>Источник данных ИТП</b><button className="ghost small-btn" onClick={onClose}>✕</button></div>
+      <div className="form-grid">
+        <label>Контроллер
+          <select value={f.driver} onChange={(e) => setF({ ...f, driver: e.target.value })}>
+            {(d.controllers || []).map((c) => <option key={c.ID} value={c.ID}>{c.Type === "ha" ? "Home Assistant" : "Modbus TCP"} — {c.Title} {c.Online ? "" : "(нет связи)"}</option>)}
+          </select></label>
+        {ctrl?.Type === "ha" && <label>Шина Modbus в HA<input value={f.hub} onChange={(e) => setF({ ...f, hub: e.target.value })} placeholder="my_modbus_hub_2" /></label>}
+        <label>Адрес регулятора (slave)<input type="number" min="1" max="247" value={f.slave} onChange={(e) => setF({ ...f, slave: e.target.value })} /></label>
+        <label>Смещение адресов регистров<input type="number" value={f.offset} onChange={(e) => setF({ ...f, offset: e.target.value })} /></label>
+      </div>
+      <ul className="muted" style={{ fontSize: 12, margin: 0, paddingLeft: 18 }}>
+        <li><b>Home Assistant</b> — HA читает ТРМ своей шиной Modbus (сенсоры sensor.itp_*), SCADA пишет уставки через modbus.write_register.</li>
+        <li><b>Modbus TCP</b> — SCADA сама опрашивает регулятор по сети: преобразователь RS-485 ↔ Ethernet (адрес <code>tcp://IP:502</code>,
+          для «прозрачных» — <code>rtu+tcp://IP:порт</code>) или промежуточный контроллер, который отдаёт данные ОВЕН как Modbus TCP-сервер.
+          Такой контроллер добавляется в <b>Контроллеры → Добавить → Modbus TCP</b>, затем выбирается здесь.</li>
+        <li><b>Смещение</b> — если промежуточный контроллер раскладывает регистры ТРМ со сдвигом (например, +1000), укажите его; 0 — адреса как в ТРМ.</li>
+        <li>Сейчас: {d.device.source === "modbus" ? "Modbus TCP" : "Home Assistant"} {d.device.driver}{d.device.hub ? ", шина " + d.device.hub : ""}, адрес {d.device.slave}{d.device.offset ? ", смещение " + d.device.offset : ""}.</li>
+      </ul>
+      <div className="row"><button className="primary" disabled={busy} onClick={save}>Сохранить и переключить</button><button onClick={onClose}>Отмена</button></div>
+    </div>
   );
 }

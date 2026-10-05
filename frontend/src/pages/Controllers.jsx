@@ -5,7 +5,7 @@ import { useStore } from "../store.jsx";
 import { Rs485Window, ZigbeeWindow } from "../components/ServiceTools.jsx";
 import { ReplaceWizard, SshWindow } from "../components/ReplaceWizard.jsx";
 
-const TYPE_RU = { ha: "Home Assistant", jethub_mqtt: "JetHub MQTT", kitchen_vent: "JetHub вентиляция" };
+const TYPE_RU = { ha: "Home Assistant", jethub_mqtt: "JetHub MQTT", kitchen_vent: "JetHub вентиляция", modbus: "Modbus TCP" };
 
 const PERIODS = [[1, "каждый день"], [3, "раз в 3 дня"], [7, "раз в неделю"], [14, "раз в 2 недели"], [30, "раз в месяц"]];
 

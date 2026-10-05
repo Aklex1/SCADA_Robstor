@@ -68,10 +68,12 @@ type CoverSpec struct {
 // DeviceSpec: a Modbus controller behind a Home Assistant modbus hub. Values are read by HA sensors
 // (refs of the segment nodes), settings are written by modbus.write_register through HA.
 type DeviceSpec struct {
-	Type   string `yaml:"type" json:"type"`     // trm1032m
-	Driver string `yaml:"driver" json:"driver"` // ha:cafe
-	Hub    string `yaml:"hub" json:"hub"`       // HA modbus hub name
+	Type   string `yaml:"type" json:"type"`               // trm1032m
+	Source string `yaml:"source" json:"source,omitempty"` // ha (default): HA modbus sensors | modbus: a SCADA «modbus» controller polls it
+	Driver string `yaml:"driver" json:"driver"`           // ha:cafe | id of a modbus controller
+	Hub    string `yaml:"hub" json:"hub"`                 // HA modbus hub name (source ha)
 	Slave  int    `yaml:"slave" json:"slave"`
+	Offset int    `yaml:"offset" json:"offset,omitempty"` // added to every register address (an intermediate controller with its own map)
 }
 
 // RoomPlan: a room scheme drawn by the UI in SCADA style (copied 1:1 from the HA floor plans).

@@ -39,7 +39,38 @@ func (d *Devices) Load(ctx context.Context) (*config.Plant, error) {
 	if err != nil {
 		return nil, err
 	}
-	return config.BuildWith(d.path, ovs, st)
+	p, err := config.BuildWith(d.path, ovs, st)
+	if err != nil {
+		return nil, err
+	}
+	// controllers of segments chosen in the UI (ITP: Home Assistant or a Modbus TCP gateway)
+	raw, err := d.hub.Store.SettingsWithPrefix(ctx, deviceSettingPrefix)
+	if err == nil {
+		for k, v := range raw {
+			var b config.DeviceSpec
+			if json.Unmarshal(v, &b) == nil {
+				_ = config.ApplyDeviceBinding(p, strings.TrimPrefix(k, deviceSettingPrefix), b)
+			}
+		}
+	}
+	return p, nil
+}
+
+const deviceSettingPrefix = "device:"
+
+// SetDeviceBinding: where the regulator of a segment is read from; the plant is rebuilt at once.
+func (d *Devices) SetDeviceBinding(ctx context.Context, a Actor, segment string, b config.DeviceSpec) error {
+	probe, err := d.Load(ctx)
+	if err != nil {
+		return err
+	}
+	if err := config.ApplyDeviceBinding(probe, segment, b); err != nil {
+		return fmt.Errorf("%w: %v", ErrBadRequest, err)
+	}
+	if err := d.hub.Store.SetSetting(ctx, deviceSettingPrefix+segment, b, a.User); err != nil {
+		return err
+	}
+	return d.rebuild(ctx)
 }
 
 func (d *Devices) rebuild(ctx context.Context) error {

@@ -106,6 +106,8 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("GET /api/voice/jokes", a.need(auth.Admin, a.voiceJokesGet))
 	priv.HandleFunc("PUT /api/voice/jokes", a.need(auth.Admin, a.voiceJokesSave))
 	priv.HandleFunc("POST /api/itp/{segment}/write", a.need(auth.Operator, a.itpWrite))
+	priv.HandleFunc("GET /api/itp/{segment}/source", a.need(auth.Admin, a.itpSource))
+	priv.HandleFunc("PUT /api/itp/{segment}/source", a.need(auth.Admin, a.itpSourceSave))
 	priv.HandleFunc("GET /api/voice/names", a.need(auth.Admin, a.voiceNamesGet))
 	priv.HandleFunc("PUT /api/voice/names", a.need(auth.Admin, a.voiceNamesSave))
 	priv.HandleFunc("GET /api/voice/summary", a.need(auth.Admin, a.voiceSummary))

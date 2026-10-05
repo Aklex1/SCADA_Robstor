@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"scada/internal/config"
 	"scada/internal/drivers"
 	"scada/internal/store"
 )
@@ -112,22 +113,41 @@ func (a *API) itpWrite(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "управление ИТП заблокировано (только наблюдение)")
 		return
 	}
-	ha, ok := a.Hub.Driver(seg.Device.Driver).(*drivers.HomeAssistant)
-	if !ok {
-		fail(w, 503, "нет связи с контроллером "+seg.Device.Driver)
-		return
-	}
 	dev := seg.Device
-	writeRegs := func(ctx context.Context, reg int, vals []uint16) error {
-		var v any = int(vals[0])
-		if len(vals) > 1 {
-			l := make([]int, len(vals))
-			for i, x := range vals {
-				l[i] = int(x)
-			}
-			v = l
+	var writeRegs func(ctx context.Context, reg int, vals []uint16) error
+	refreshNow := func(ctx context.Context) {}
+	switch drv := a.Hub.Driver(dev.Driver).(type) {
+	case *drivers.Modbus: // SCADA polls the regulator itself through a Modbus TCP gateway
+		writeRegs = func(ctx context.Context, reg int, vals []uint16) error {
+			return drv.WriteRegisters(ctx, dev.Slave, reg+dev.Offset, vals)
 		}
-		return ha.CallService(ctx, "modbus", "write_register", map[string]any{"hub": dev.Hub, "slave": dev.Slave, "address": reg, "value": v})
+		refreshNow = func(context.Context) { drv.PollNow() }
+	case *drivers.HomeAssistant:
+		writeRegs = func(ctx context.Context, reg int, vals []uint16) error {
+			var v any = int(vals[0])
+			if len(vals) > 1 {
+				l := make([]int, len(vals))
+				for i, x := range vals {
+					l[i] = int(x)
+				}
+				v = l
+			}
+			return drv.CallService(ctx, "modbus", "write_register", map[string]any{"hub": dev.Hub, "slave": dev.Slave, "address": reg + dev.Offset, "value": v})
+		}
+		refreshNow = func(ctx context.Context) {
+			refresh := []string{}
+			for _, n := range seg.Nodes {
+				if strings.HasPrefix(n.Ref, "sensor.itp_") {
+					refresh = append(refresh, n.Ref)
+				}
+			}
+			if len(refresh) > 0 {
+				_ = drv.CallService(ctx, "homeassistant", "update_entity", map[string]any{"entity_id": refresh})
+			}
+		}
+	default:
+		fail(w, 503, "нет связи с контроллером "+dev.Driver)
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -165,16 +185,7 @@ func (a *API) itpWrite(w http.ResponseWriter, r *http.Request) {
 	if err == nil && reg != 0 {
 		err = writeRegs(ctx, reg, regs)
 	}
-	// refresh the readings at once (settings of the selected circuit, modes, setpoints)
-	refresh := []string{}
-	for _, n := range seg.Nodes {
-		if strings.HasPrefix(n.Ref, "sensor.itp_") {
-			refresh = append(refresh, n.Ref)
-		}
-	}
-	if len(refresh) > 0 {
-		_ = ha.CallService(ctx, "homeassistant", "update_entity", map[string]any{"entity_id": refresh})
-	}
+	refreshNow(ctx) // the readings at once (settings of the selected circuit, modes, setpoints)
 	level, msg := "warning", fmt.Sprintf("ИТП, контур %d: %s", req.Circuit, what)
 	if err != nil {
 		level, msg = "error", msg+" — ошибка: "+err.Error()
@@ -191,5 +202,69 @@ func (a *API) itpWrite(w http.ResponseWriter, r *http.Request) {
 		fail(w, 502, err.Error())
 		return
 	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// ---------------------------------------------------------------- source (admin)
+
+// itpSource: where the regulator is read from, and what can be chosen.
+func (a *API) itpSource(w http.ResponseWriter, r *http.Request) {
+	seg := a.Hub.P().Segments[r.PathValue("segment")]
+	if seg == nil || seg.Device == nil {
+		fail(w, 404, "регулятор не найден")
+		return
+	}
+	list, err := a.Ctrls.List(r.Context())
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	type opt struct {
+		ID, Title, Type, URL string
+		Online               bool
+	}
+	var ctrls []opt
+	for _, c := range list {
+		if c.Type == "ha" || c.Type == "modbus" {
+			ctrls = append(ctrls, opt{c.ID, c.Title, c.Type, c.URL, c.Online})
+		}
+	}
+	writeJSON(w, 200, map[string]any{"device": seg.Device, "controllers": ctrls})
+}
+
+func (a *API) itpSourceSave(w http.ResponseWriter, r *http.Request) {
+	var b config.DeviceSpec
+	if decode(r, &b) != nil || b.Slave < 1 || b.Slave > 247 || b.Offset < -60000 || b.Offset > 60000 {
+		fail(w, 400, "адрес устройства 1…247")
+		return
+	}
+	seg := r.PathValue("segment")
+	ctrls, _ := a.Ctrls.List(r.Context())
+	typ := ""
+	for _, c := range ctrls {
+		if c.ID == b.Driver {
+			typ = c.Type
+		}
+	}
+	switch {
+	case typ == "ha":
+		b.Source = "ha"
+		if strings.TrimSpace(b.Hub) == "" {
+			fail(w, 400, "укажите имя шины Modbus в Home Assistant (например my_modbus_hub_2)")
+			return
+		}
+	case typ == "modbus":
+		b.Source, b.Hub = "modbus", ""
+	default:
+		fail(w, 400, "выберите контроллер: Home Assistant или Modbus TCP (добавляется в «Контроллеры»)")
+		return
+	}
+	if err := a.Devices.SetDeviceBinding(r.Context(), actor(r), seg, b); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	src := map[string]string{"ha": "Home Assistant " + b.Driver + ", шина " + b.Hub, "modbus": "Modbus TCP " + b.Driver}[b.Source]
+	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "warning", Category: "config", Username: actor(r).User, Source: "ui",
+		Message: fmt.Sprintf("ИТП: источник данных — %s, адрес устройства %d, смещение регистров %d", src, b.Slave, b.Offset)})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
