@@ -5,6 +5,7 @@ import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
 import WindowWall from "./WindowWall.jsx";
 import RoomPlan from "./RoomPlan.jsx";
+import ItpView from "./ItpView.jsx";
 import NodeDrawer from "./NodeDrawer.jsx";
 import { AutomationCards, SegmentAutomationsModal, segmentAutomations } from "./Automations.jsx";
 import { isOnState } from "./Glyph.jsx";
@@ -207,7 +208,8 @@ export default function LocationView({ location, extra }) {
                   ))}
                 </div>
               )}
-              {seg.view === "windows" && !editing
+              {seg.view === "itp" && !editing ? <ItpView segment={seg} />
+                : seg.view === "windows" && !editing
                 ? <WindowWall segment={seg} onSelect={setSel} selected={sel} />
                 : <SegmentPlan segment={seg} onSelect={setSel} selected={sel} editing={editing} drag={editing ? drag : null} />}
             </section>

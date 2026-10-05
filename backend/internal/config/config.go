@@ -43,25 +43,35 @@ type Location struct {
 }
 
 type Segment struct {
-	ID        string     `yaml:"id" json:"id"`
-	FullID    string     `yaml:"-" json:"full_id"`
-	Name      string     `yaml:"name" json:"name"`
-	System    string     `yaml:"system" json:"system"`
-	Control   bool       `yaml:"control" json:"control_default"`
-	Regulator string     `yaml:"regulator" json:"regulator,omitempty"`
-	View      string     `yaml:"view" json:"view,omitempty"` // "windows": curtains drawn as a facade (upper row RT, lower row R)
-	Plans     []RoomPlan `yaml:"plans" json:"plans,omitempty"` // room schemes: desks + lamps (like the HA floor plan)
-	Location  string     `yaml:"-" json:"location"`
-	Nodes     []*Node    `yaml:"nodes" json:"nodes"`
-	Covers    *CoverSpec `yaml:"covers" json:"-"`
-	Zones     []HeatZone `yaml:"zones" json:"-"`
-	Sort      int        `yaml:"-" json:"sort"`
-	Deleted   bool       `yaml:"-" json:"-"`
+	ID        string      `yaml:"id" json:"id"`
+	FullID    string      `yaml:"-" json:"full_id"`
+	Name      string      `yaml:"name" json:"name"`
+	System    string      `yaml:"system" json:"system"`
+	Control   bool        `yaml:"control" json:"control_default"`
+	Regulator string      `yaml:"regulator" json:"regulator,omitempty"`
+	View      string      `yaml:"view" json:"view,omitempty"`     // "windows": curtains drawn as a facade (upper row RT, lower row R)
+	Plans     []RoomPlan  `yaml:"plans" json:"plans,omitempty"`   // room schemes: desks + lamps (like the HA floor plan)
+	Device    *DeviceSpec `yaml:"device" json:"device,omitempty"` // a controller managed as a whole (view "itp": OWEN TRM1032M)
+	Location  string      `yaml:"-" json:"location"`
+	Nodes     []*Node     `yaml:"nodes" json:"nodes"`
+	Covers    *CoverSpec  `yaml:"covers" json:"-"`
+	Zones     []HeatZone  `yaml:"zones" json:"-"`
+	Sort      int         `yaml:"-" json:"sort"`
+	Deleted   bool        `yaml:"-" json:"-"`
 }
 
 type CoverSpec struct {
 	Driver string            `yaml:"driver"`
 	Groups map[string][2]int `yaml:"groups"`
+}
+
+// DeviceSpec: a Modbus controller behind a Home Assistant modbus hub. Values are read by HA sensors
+// (refs of the segment nodes), settings are written by modbus.write_register through HA.
+type DeviceSpec struct {
+	Type   string `yaml:"type" json:"type"`     // trm1032m
+	Driver string `yaml:"driver" json:"driver"` // ha:cafe
+	Hub    string `yaml:"hub" json:"hub"`       // HA modbus hub name
+	Slave  int    `yaml:"slave" json:"slave"`
 }
 
 // RoomPlan: a room scheme drawn by the UI in SCADA style (copied 1:1 from the HA floor plans).
@@ -76,7 +86,7 @@ type RoomPlan struct {
 	Furniture [][4]float64          `yaml:"furniture" json:"furniture,omitempty"`
 	Green     [][4]float64          `yaml:"green" json:"green,omitempty"`
 	Labels    []PlanLabel           `yaml:"labels" json:"labels,omitempty"`
-	Lamps     map[string][4]float64 `yaml:"lamps" json:"lamps"` // node id in this segment -> light x, y, w, h
+	Lamps     map[string][4]float64 `yaml:"lamps" json:"lamps"`               // node id in this segment -> light x, y, w, h
 	Shapes    map[string]string     `yaml:"shapes" json:"shapes,omitempty"`   // lamp look: bar (default) | cloud | dots
 	Outline   [][2]float64          `yaml:"outline" json:"outline,omitempty"` // room contour (polygon); default = the view rectangle
 }

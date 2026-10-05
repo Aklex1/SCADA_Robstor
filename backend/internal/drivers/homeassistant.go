@@ -351,6 +351,12 @@ func (h *HomeAssistant) call(ctx context.Context, msg map[string]any) (json.RawM
 	}
 }
 
+// CallService: any HA service (e.g. modbus.write_register for the ITP regulator).
+func (h *HomeAssistant) CallService(ctx context.Context, domain, service string, data map[string]any) error {
+	_, err := h.call(ctx, map[string]any{"type": "call_service", "domain": domain, "service": service, "service_data": data})
+	return err
+}
+
 func (h *HomeAssistant) Command(ctx context.Context, t Target, c Command) error {
 	entity := t.Ref
 	domain := strings.SplitN(entity, ".", 2)[0]

@@ -1,0 +1,359 @@
+# ИТП — блок для HA кофейни (172.16.50.168), файл /homeassistant/configuration.yaml.
+# Вставить СРАЗУ ПОСЛЕ сенсора «Температура наружного воздуха» (после строки «         scan_interval: 5»)
+# в разделе sensors: шины my_modbus_hub_2, затем: Инструменты разработчика → YAML → «Modbus» (перезагрузить).
+# Регистры — ОВЕН ТРМ1032М-Х2, руководство по эксплуатации, раздел 13.2 «Карта регистров».
+       # --- ITP: OWEN TRM1032M-X2 (slave 25), added by ROBSTOR SCADA 2026-10-05 for the dispatcher tab «ИТП» ---
+       - name: "ITP DO"
+         unique_id: itp_do
+         slave: 25
+         address: 0
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP DI"
+         unique_id: itp_di
+         slave: 25
+         address: 256
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP PRM"
+         unique_id: itp_prm
+         slave: 25
+         address: 517
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP AV1"
+         unique_id: itp_av1
+         slave: 25
+         address: 518
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP AV2"
+         unique_id: itp_av2
+         slave: 25
+         address: 519
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP C1 T"
+         unique_id: itp_c1_t
+         slave: 25
+         address: 512
+         input_type: input
+         data_type: int16
+         scan_interval: 10
+       - name: "ITP C2 T"
+         unique_id: itp_c2_t
+         slave: 25
+         address: 513
+         input_type: input
+         data_type: int16
+         scan_interval: 10
+       - name: "ITP C3 T"
+         unique_id: itp_c3_t
+         slave: 25
+         address: 516
+         input_type: input
+         data_type: int16
+         scan_interval: 10
+       - name: "ITP C1 KZR"
+         unique_id: itp_c1_kzr
+         slave: 25
+         address: 2560
+         input_type: input
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 10
+       - name: "ITP C2 KZR"
+         unique_id: itp_c2_kzr
+         slave: 25
+         address: 2562
+         input_type: input
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 10
+       - name: "ITP C1 MODE"
+         unique_id: itp_c1_mode
+         slave: 25
+         address: 520
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP C2 MODE"
+         unique_id: itp_c2_mode
+         slave: 25
+         address: 521
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP C3 MODE"
+         unique_id: itp_c3_mode
+         slave: 25
+         address: 522
+         input_type: input
+         data_type: uint16
+         scan_interval: 10
+       - name: "ITP C1 SP"
+         unique_id: itp_c1_sp
+         slave: 25
+         address: 523
+         input_type: input
+         data_type: int16
+         scan_interval: 10
+       - name: "ITP C2 SP"
+         unique_id: itp_c2_sp
+         slave: 25
+         address: 524
+         input_type: input
+         data_type: int16
+         scan_interval: 10
+       - name: "ITP C3 SP"
+         unique_id: itp_c3_sp
+         slave: 25
+         address: 525
+         input_type: input
+         data_type: int16
+         scan_interval: 10
+       - name: "ITP CONF CIRCUIT"
+         unique_id: itp_conf_circuit
+         slave: 25
+         address: 526
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF SCHEME"
+         unique_id: itp_conf_scheme
+         slave: 25
+         address: 529
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF SP"
+         unique_id: itp_conf_sp
+         slave: 25
+         address: 530
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF HYST"
+         unique_id: itp_conf_hyst
+         slave: 25
+         address: 531
+         input_type: holding
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 30
+       - name: "ITP CONF KP"
+         unique_id: itp_conf_kp
+         slave: 25
+         address: 533
+         input_type: holding
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 30
+       - name: "ITP CONF TI"
+         unique_id: itp_conf_ti
+         slave: 25
+         address: 535
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF TD"
+         unique_id: itp_conf_td
+         slave: 25
+         address: 536
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF ALARM T"
+         unique_id: itp_conf_alarm_t
+         slave: 25
+         address: 537
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF AV VALVE"
+         unique_id: itp_conf_av_valve
+         slave: 25
+         address: 538
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF STOP VALVE"
+         unique_id: itp_conf_stop_valve
+         slave: 25
+         address: 539
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF X1"
+         unique_id: itp_conf_x1
+         slave: 25
+         address: 540
+         input_type: holding
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 30
+       - name: "ITP CONF X2"
+         unique_id: itp_conf_x2
+         slave: 25
+         address: 542
+         input_type: holding
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 30
+       - name: "ITP CONF X3"
+         unique_id: itp_conf_x3
+         slave: 25
+         address: 544
+         input_type: holding
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 30
+       - name: "ITP CONF X4"
+         unique_id: itp_conf_x4
+         slave: 25
+         address: 546
+         input_type: holding
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 30
+       - name: "ITP CONF Y1"
+         unique_id: itp_conf_y1
+         slave: 25
+         address: 548
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF Y2"
+         unique_id: itp_conf_y2
+         slave: 25
+         address: 549
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF Y3"
+         unique_id: itp_conf_y3
+         slave: 25
+         address: 550
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF Y4"
+         unique_id: itp_conf_y4
+         slave: 25
+         address: 551
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF OFFSET"
+         unique_id: itp_conf_offset
+         slave: 25
+         address: 552
+         input_type: holding
+         data_type: float32
+         swap: word
+         precision: 2
+         scan_interval: 30
+       - name: "ITP CONF PUMP1"
+         unique_id: itp_conf_pump1
+         slave: 25
+         address: 554
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF PUMP2"
+         unique_id: itp_conf_pump2
+         slave: 25
+         address: 555
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF MIN TIME"
+         unique_id: itp_conf_min_time
+         slave: 25
+         address: 556
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF PUMP CHANGE"
+         unique_id: itp_conf_pump_change
+         slave: 25
+         address: 557
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF HOLIDAY OFFSET"
+         unique_id: itp_conf_holiday_offset
+         slave: 25
+         address: 558
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF NIGHT OFFSET"
+         unique_id: itp_conf_night_offset
+         slave: 25
+         address: 559
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF HEAT TIME"
+         unique_id: itp_conf_heat_time
+         slave: 25
+         address: 560
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF HEAT OFFSET"
+         unique_id: itp_conf_heat_offset
+         slave: 25
+         address: 561
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF DAY OFFSET"
+         unique_id: itp_conf_day_offset
+         slave: 25
+         address: 562
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF SEASON SP"
+         unique_id: itp_conf_season_sp
+         slave: 25
+         address: 563
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF PRIOR MODE"
+         unique_id: itp_conf_prior_mode
+         slave: 25
+         address: 564
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30
+       - name: "ITP CONF PRIOR SP"
+         unique_id: itp_conf_prior_sp
+         slave: 25
+         address: 565
+         input_type: holding
+         data_type: int16
+         scan_interval: 30
+       - name: "ITP CONF PRIOR T"
+         unique_id: itp_conf_prior_t
+         slave: 25
+         address: 566
+         input_type: holding
+         data_type: uint16
+         scan_interval: 30

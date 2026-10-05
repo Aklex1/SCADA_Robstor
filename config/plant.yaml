@@ -298,3 +298,69 @@ floors:
                 actions: {Выкл: script.fan_off, Мин: script.min_speed, Сред: script.mid_speed, Макс: script.max_speed}
                 state_refs: [switch.relay_1, switch.relay_2, switch.relay_3, switch.relay_4]
                 state_map: {"on,on,on,on": Макс, "off,on,on,off": Сред, "off,off,off,on": Мин, "off,off,off,off": Выкл}
+
+  # ITP (heat point) of the building: OWEN TRM1032M-X2 on the RS-485 bus of the cafe HA (/dev/ttyUSB0, slave 25).
+  # Readings = HA modbus sensors sensor.itp_* (block «ITP» in the cafe HA configuration.yaml), writes = modbus.write_register.
+  - id: itp
+    name: ИТП
+    locations:
+      - id: itp
+        name: ИТП (тепловой пункт)
+        segments:
+          - id: trm
+            name: Регулятор ОВЕН ТРМ1032М
+            system: heating
+            control: false
+            view: itp
+            device: {type: trm1032m, driver: "ha:cafe", hub: my_modbus_hub_2, slave: 25}
+            # after the HA sensors sensor.itp_* are added: alarm on «do» when: offline (no link with the regulator)
+            nodes:
+              - {id: t_out, name: "Наружный воздух", kind: sensor, driver: "ha:cafe", ref: sensor.temperatura_naruzhnogo_vozdukha, unit: "°C"}
+              - {id: c1_t, name: "Контур 1 — температура", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c1_t, unit: "°C"}
+              - {id: c2_t, name: "Контур 2 — температура", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c2_t, unit: "°C"}
+              - {id: c3_t, name: "Контур 3 (ГВС) — температура", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c3_t, unit: "°C"}
+              - {id: c1_sp, name: "Контур 1 — уставка", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c1_sp, unit: "°C"}
+              - {id: c2_sp, name: "Контур 2 — уставка", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c2_sp, unit: "°C"}
+              - {id: c3_sp, name: "Контур 3 — уставка", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c3_sp, unit: "°C"}
+              - {id: c1_kzr, name: "Контур 1 — клапан КЗР", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c1_kzr}
+              - {id: c2_kzr, name: "Контур 2 — клапан КЗР", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c2_kzr}
+              - {id: c1_mode, name: "Контур 1 — режим", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c1_mode}
+              - {id: c2_mode, name: "Контур 2 — режим", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c2_mode}
+              - {id: c3_mode, name: "Контур 3 — режим", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c3_mode}
+              - {id: do, name: "Дискретные выходы", kind: sensor, driver: "ha:cafe", ref: sensor.itp_do}
+              - {id: di, name: "Дискретные входы", kind: sensor, driver: "ha:cafe", ref: sensor.itp_di}
+              - {id: prm, name: "Модуль ПРМ-1", kind: sensor, driver: "ha:cafe", ref: sensor.itp_prm}
+              - {id: av1, name: "Аварии контуров 1–2", kind: sensor, driver: "ha:cafe", ref: sensor.itp_av1, alarm: {above: 0, severity: major, message: "ИТП: авария контура 1 или 2 (подробности — вкладка ИТП)", delay_sec: 10}}
+              - {id: av2, name: "Аварии контура 3 и общие", kind: sensor, driver: "ha:cafe", ref: sensor.itp_av2, alarm: {above: 0, severity: major, message: "ИТП: авария контура 3 / общая (подробности — вкладка ИТП)", delay_sec: 10}}
+              - {id: conf_circuit, name: "Настройка: circuit", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_circuit}
+              - {id: conf_scheme, name: "Настройка: scheme", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_scheme}
+              - {id: conf_sp, name: "Настройка: sp", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_sp}
+              - {id: conf_hyst, name: "Настройка: hyst", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_hyst}
+              - {id: conf_kp, name: "Настройка: kp", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_kp}
+              - {id: conf_ti, name: "Настройка: ti", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_ti}
+              - {id: conf_td, name: "Настройка: td", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_td}
+              - {id: conf_alarm_t, name: "Настройка: alarm_t", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_alarm_t}
+              - {id: conf_av_valve, name: "Настройка: av_valve", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_av_valve}
+              - {id: conf_stop_valve, name: "Настройка: stop_valve", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_stop_valve}
+              - {id: conf_x1, name: "Настройка: x1", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_x1}
+              - {id: conf_x2, name: "Настройка: x2", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_x2}
+              - {id: conf_x3, name: "Настройка: x3", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_x3}
+              - {id: conf_x4, name: "Настройка: x4", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_x4}
+              - {id: conf_y1, name: "Настройка: y1", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_y1}
+              - {id: conf_y2, name: "Настройка: y2", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_y2}
+              - {id: conf_y3, name: "Настройка: y3", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_y3}
+              - {id: conf_y4, name: "Настройка: y4", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_y4}
+              - {id: conf_offset, name: "Настройка: offset", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_offset}
+              - {id: conf_pump1, name: "Настройка: pump1", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_pump1}
+              - {id: conf_pump2, name: "Настройка: pump2", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_pump2}
+              - {id: conf_min_time, name: "Настройка: min_time", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_min_time}
+              - {id: conf_pump_change, name: "Настройка: pump_change", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_pump_change}
+              - {id: conf_holiday_offset, name: "Настройка: holiday_offset", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_holiday_offset}
+              - {id: conf_night_offset, name: "Настройка: night_offset", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_night_offset}
+              - {id: conf_heat_time, name: "Настройка: heat_time", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_heat_time}
+              - {id: conf_heat_offset, name: "Настройка: heat_offset", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_heat_offset}
+              - {id: conf_day_offset, name: "Настройка: day_offset", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_day_offset}
+              - {id: conf_season_sp, name: "Настройка: season_sp", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_season_sp}
+              - {id: conf_prior_mode, name: "Настройка: prior_mode", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_prior_mode}
+              - {id: conf_prior_sp, name: "Настройка: prior_sp", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_prior_sp}
+              - {id: conf_prior_t, name: "Настройка: prior_t", kind: sensor, driver: "ha:cafe", ref: sensor.itp_conf_prior_t}
