@@ -653,3 +653,7 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .itp-io-row i { width: 10px; height: 10px; border-radius: 50%; background: var(--tile); border: 1px solid var(--border2); display: inline-block; }
 .itp-io-row i.on { background: var(--green); border-color: var(--green); }
 .itp-io-row i.na { opacity: .3; }
+.itp-help { font-size: 13px; line-height: 1.5; }
+.itp-help h3 { font-size: 14px; margin: 12px 0 4px; }
+.itp-help ul { margin: 4px 0; padding-left: 20px; }
+.itp-help li { margin: 2px 0; }

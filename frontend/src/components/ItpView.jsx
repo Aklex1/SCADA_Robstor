@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { can, canSys, useStore } from "../store.jsx";
+import ItpHelp from "./ItpHelp.jsx";
 
 const MODES = ["Стоп", "Тест", "Работа", "Авария", "Лето", "Автонастройка", "Экономия", "Натоп", "Био", "Приоритет", "Блок"];
 const MODE_TONE = { 0: "muted", 2: "ok", 3: "bad", 4: "info", 6: "info", 7: "warn", 9: "warn", 10: "bad", 1: "warn", 5: "warn", 8: "info" };
@@ -122,6 +123,7 @@ export default function ItpView({ segment }) {
   const [sel, setSel] = useState(null); // circuit whose settings are open
   const [busy, setBusy] = useState(false);
   const [showIO, setShowIO] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const id = (k) => `${segment.full_id}.${k}`;
   const v = useMemo(() => ({
     st: (k) => states[id(k)],
@@ -158,12 +160,15 @@ export default function ItpView({ segment }) {
         <span className="itp-chip">наружный воздух <b>{fmt(v.num("t_out"))}°C</b></span>
         <span className="itp-chip">сезон: <b>{v.word("di") == null ? "—" : v.bit("di", 3) ? "Лето" : "Зима"}</b> <span className="muted">(вход DI4)</span></span>
         <span style={{ flex: 1 }} />
+        <button className={"small-btn " + (showHelp ? "primary" : "ghost")} onClick={() => setShowHelp(!showHelp)}>❓ Справка</button>
         {!canCtl && <span className="muted" style={{ fontSize: 12 }}>управление: {control[segment.full_id] ? "нужны права оператора" : "раздел «только наблюдение» — разрешите управление в шапке раздела"}</span>}
         {genAlarm && <button className="danger small-btn" disabled={!canCtl || busy} onClick={async () => {
           if (!confirm("Сбросить аварии во всех контурах ИТП?")) return;
           for (const c of CIRCUITS) await write(c.n, "reset");
         }}>⟲ Сбросить аварии</button>}
       </div>
+
+      {showHelp && <div className="itp-settings"><ItpHelp /></div>}
 
       {activeAlarms.length > 0 && (
         <div className="itp-alarms">

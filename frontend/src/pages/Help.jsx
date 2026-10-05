@@ -2,6 +2,7 @@
 // only what they can actually do. The tour can be restarted from here.
 import React from "react";
 import { can, useStore, ROLE_RU } from "../store.jsx";
+import ItpHelp from "../components/ItpHelp.jsx";
 import { AlarmPopupMock, CurtainSteps, Flow, HeatingChart, ModeSwitchMock, PinPadMock, RolesLadder, StructureTree, TileStates, TopbarMock } from "./HelpVisuals.jsx";
 
 const P = ({ children }) => <span className="path">{children}</span>;
@@ -30,6 +31,7 @@ const SECTIONS = [
         Если пароль вам выдал администратор, при первом входе SCADA попросит заменить его своим.</p>
     </>
   ) },
+  { id: "itp", title: "ИТП (тепловой пункт)", who: "viewer", body: (u) => (u.role === "user" || u.role === "tablet" ? null : <ItpHelp />) },
   { id: "mine", title: "Мои приборы", only: ["user"], body: () => (
     <>
       <ol>
