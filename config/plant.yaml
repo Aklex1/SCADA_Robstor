@@ -313,7 +313,6 @@ floors:
             control: false
             view: itp
             device: {type: trm1032m, driver: "ha:cafe", hub: my_modbus_hub_2, slave: 25}
-            # after the HA sensors sensor.itp_* are added: alarm on «do» when: offline (no link with the regulator)
             nodes:
               - {id: t_out, name: "Наружный воздух", kind: sensor, driver: "ha:cafe", ref: sensor.temperatura_naruzhnogo_vozdukha, unit: "°C"}
               - {id: c1_t, name: "Контур 1 — температура", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c1_t, unit: "°C"}
@@ -327,7 +326,7 @@ floors:
               - {id: c1_mode, name: "Контур 1 — режим", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c1_mode}
               - {id: c2_mode, name: "Контур 2 — режим", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c2_mode}
               - {id: c3_mode, name: "Контур 3 — режим", kind: sensor, driver: "ha:cafe", ref: sensor.itp_c3_mode}
-              - {id: do, name: "Дискретные выходы", kind: sensor, driver: "ha:cafe", ref: sensor.itp_do}
+              - {id: do, name: "Дискретные выходы", kind: sensor, driver: "ha:cafe", ref: sensor.itp_do, alarm: {when: offline, severity: major, message: "ИТП: нет связи с регулятором ТРМ1032М", delay_sec: 120}}
               - {id: di, name: "Дискретные входы", kind: sensor, driver: "ha:cafe", ref: sensor.itp_di}
               - {id: prm, name: "Модуль ПРМ-1", kind: sensor, driver: "ha:cafe", ref: sensor.itp_prm}
               - {id: av1, name: "Аварии контуров 1–2", kind: sensor, driver: "ha:cafe", ref: sensor.itp_av1, alarm: {above: 0, severity: major, message: "ИТП: авария контура 1 или 2 (подробности — вкладка ИТП)", delay_sec: 10}}
