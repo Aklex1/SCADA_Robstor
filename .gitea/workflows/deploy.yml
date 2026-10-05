@@ -16,6 +16,7 @@ jobs:
       - name: Copy project files to server
         uses: appleboy/scp-action@v0.1.7
         with:
+          debug: true
           host: ${{ vars.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           port: ${{ secrets.SSH_PORT }}
