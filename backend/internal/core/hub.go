@@ -458,7 +458,20 @@ func (h *Hub) setDriverOnline(name string, on bool) {
 	}
 	h.driverOnline[name] = on
 	h.driverSince[name] = time.Now()
+	var actions []string // script buttons have no state of their own: available = their controller is online
+	for id, n := range h.P().Nodes {
+		if n.Kind == "action" && n.Driver == name {
+			actions = append(actions, id)
+		}
+	}
 	h.mu.Unlock()
+	for _, id := range actions {
+		if on {
+			h.setState(id, drivers.Update{Value: "ready", Available: true})
+		} else {
+			h.setState(id, drivers.Update{Value: "unavailable"})
+		}
+	}
 	h.log.Info("driver", "name", name, "online", on)
 	h.Publish(Event{Type: "driver", Data: map[string]any{"name": name, "online": on}})
 	// every break of a controller connection goes to the journal (short reboots never become alarms);
