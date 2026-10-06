@@ -128,9 +128,12 @@ export default function RoomPlan({ plan, segment, onSelect, selected, only }) {
               {shape === "track" && ( // a rail with spot lights along it
                 <g>
                   <rect className="rp-rail" x={x + w * 0.3} y={y} width={w * 0.4} height={h} rx={w * 0.2} />
-                  {Array.from({ length: Math.max(3, Math.round(h / 70)) }, (_, i, a) => (
-                    <circle key={i} className="rp-bar" cx={x + w / 2} cy={y + 18 + (i * (h - 36)) / (a.length - 1)} r={w * 0.62} />
-                  ))}
+                  {(() => {
+                    const k = Math.max(3, Math.round(h / 70)); // number of spots on the rail
+                    return Array.from({ length: k }, (_, i) => (
+                      <circle key={i} className="rp-bar" cx={x + w / 2} cy={y + 18 + (i * (h - 36)) / (k - 1)} r={w * 0.62} />
+                    ));
+                  })()}
                 </g>
               )}
               {shape === "dots" && DOTS.map(([dx, dy], i) => <circle key={i} className="rp-bar" cx={x + dx * w} cy={y + dy * h} r={Math.min(w, h) / 11} />)}
