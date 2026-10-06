@@ -166,6 +166,18 @@ function VoiceCard() {
             </select></label>
         )}
       </div>
+      {v.tts_health && (() => {
+        // state of the speech service on the server (downloading / loading / ready / error)
+        const h = v.tts_health;
+        const ru = (x) => !x ? "—" : x === "ready" ? "готов" : x === "loading" ? "загружается" : x === "downloading" ? "скачивается" : x;
+        return (
+          <div className={"hint" + (h.error || (h.errors || []).length ? " err" : "")} style={{ marginTop: 0 }}>
+            Сервис голосов: {h.error ? h.error : <>Piper — {ru(h.piper_status)}{h.piper?.length ? ` (${h.piper.join(", ")})` : ""}; Vosk — {ru(h.vosk)}</>}
+            {(h.errors || []).map((e, i) => <div key={i}>⚠ {e}</div>)}
+            {!h.error && h.vosk !== "ready" && <div className="muted">Первый запуск: голоса (~1 ГБ) скачиваются на сервер, затем Vosk загружается ~2 мин. Обновите страницу позже.</div>}
+          </div>
+        );
+      })()}
       <div className="vcard-play">
         <label>Скорость речи <b>{Number(v.rate || 1).toFixed(2)}</b>
           <input type="range" min="0.7" max="1.3" step="0.05" value={v.rate || 1} onChange={(e) => setV({ ...v, rate: Number(e.target.value) })}
@@ -175,7 +187,7 @@ function VoiceCard() {
       <VoiceNames />
       <VoiceJokes />
       <ul className="vcard-notes">
-        <li><b>Сервер SCADA</b> — нейроголоса Piper прямо на ПК SCADA: бесплатно, без интернета, одинаково на всех устройствах (Ирина; Денис, Дмитрий).</li>
+        <li><b>Сервер SCADA</b> — нейроголоса Vosk и Piper на сервере SCADA: бесплатно, без интернета (после первой загрузки), одинаково на всех устройствах.</li>
         <li><b>Браузер устройства</b> — голоса системы: лучше всего в Edge (Svetlana, Dariya). {voices.length ? `В этом браузере русских голосов: ${voices.length}.` : ""}</li>
         <li>Доступ — галочка «голосовое управление» у пользователя; команды выполняются с его правами и пишутся в журнал. Команды больше чем на 5 приборов — только после «да».</li>
         <li>Микрофон — только по адресу <b>https://&lt;адрес&gt;:8443</b> (на ПК SCADA — http://localhost:8090).</li>

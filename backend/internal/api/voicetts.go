@@ -535,3 +535,20 @@ func (a *API) WarmVoice(ctx context.Context) {
 	}
 	a.Log.Info("voice ready", "voice", cfg.SVoice)
 }
+
+// ttsHealth: state of the remote speech service (admin card): what is downloading / loading / failed.
+func ttsHealth() map[string]any {
+	if ttsURL() == "" {
+		return nil
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(ttsURL() + "/health")
+	if err != nil {
+		return map[string]any{"error": "сервис голосов недоступен: " + err.Error()}
+	}
+	defer resp.Body.Close()
+	var m map[string]any
+	if json.NewDecoder(resp.Body).Decode(&m) != nil {
+		return map[string]any{"error": "сервис голосов: неверный ответ"}
+	}
+	return m
+}

@@ -75,6 +75,12 @@ func (a *API) voiceGet(w http.ResponseWriter, r *http.Request) {
 		"user_voice": sc.user.Voice, "name": cfg.Name, "gender": cfg.Gender, "voice": cfg.Voice, "rate": cfg.Rate,
 		"tts": map[bool]string{true: "server", false: "browser"}[cfg.TTS == "server" && cfg.SVoice != ""], "svoice": cfg.SVoice,
 		"tts_choice": cfg.TTS, "server_voices": installedVoices(),
+		"tts_health": func() any { // asked only for admins (the settings card)
+			if sc.user.Role != auth.Admin {
+				return nil
+			}
+			return ttsHealth()
+		}(),
 		"summary": sc.user.Role == auth.Admin})
 }
 

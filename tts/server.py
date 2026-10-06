@@ -32,13 +32,14 @@ log = logging.getLogger("tts")
 
 class UnknownVoice(Exception):
     pass
-state = {"piper": {}, "vosk": None, "vosk_status": "loading"}
+state = {"piper": {}, "vosk": None, "vosk_status": "loading", "piper_status": "loading", "errors": []}
 lock = threading.Lock()  # one synthesis at a time per engine is enough for an assistant
 
 
 def fetch(url, dst):
     if os.path.exists(dst):
         return
+    state["vosk_status" if "vosk" in url else "piper_status"] = "downloading"
     tmp = dst + ".part"
     log.info("download %s", url)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 ROBSTOR-SCADA"})
@@ -56,6 +57,8 @@ def prepare_piper():
         from piper import PiperVoice
     except Exception as e:  # Vosk still works
         log.error("piper is not available: %s", e)
+        state["piper_status"] = "error: " + str(e)
+        state["errors"].append("piper: " + str(e))
         return
     d = os.path.join(MODELS, "piper")
     os.makedirs(d, exist_ok=True)
@@ -68,6 +71,8 @@ def prepare_piper():
             log.info("piper %s ready", vid)
         except Exception as e:  # keep the others
             log.error("piper %s: %s", vid, e)
+            state["errors"].append("piper %s: %s" % (vid, e))
+    state["piper_status"] = "ready" if state["piper"] else "error"
 
 
 def prepare_vosk():
@@ -86,6 +91,7 @@ def prepare_vosk():
         log.info("vosk ready")
     except Exception as e:
         state["vosk_status"] = "error: " + str(e)
+        state["errors"].append("vosk: " + str(e))
         log.error("vosk: %s", e)
 
 
@@ -133,7 +139,8 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/voices"):
             return self._json(200, voices())
         if self.path.startswith("/health"):
-            return self._json(200, {"piper": list(state["piper"]), "vosk": state["vosk_status"]})
+            return self._json(200, {"piper": list(state["piper"]), "piper_status": state["piper_status"],
+                                    "vosk": state["vosk_status"], "errors": state["errors"][-5:]})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
