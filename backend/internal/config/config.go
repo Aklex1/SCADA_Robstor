@@ -87,6 +87,7 @@ type RoomPlan struct {
 	Seats     [][2]float64          `yaml:"seats" json:"seats,omitempty"`
 	Furniture [][4]float64          `yaml:"furniture" json:"furniture,omitempty"`
 	Green     [][4]float64          `yaml:"green" json:"green,omitempty"`
+	Rounds    [][3]float64          `yaml:"rounds" json:"rounds,omitempty"` // round furniture: cx, cy, r (armchairs, tables)
 	Labels    []PlanLabel           `yaml:"labels" json:"labels,omitempty"`
 	Lamps     map[string][4]float64 `yaml:"lamps" json:"lamps"`               // node id in this segment -> light x, y, w, h
 	Shapes    map[string]string     `yaml:"shapes" json:"shapes,omitempty"`   // lamp look: bar (default) | cloud | dots

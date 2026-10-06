@@ -131,17 +131,20 @@ floors:
                 outline: [[25, 75], [595, 75], [595, 935], [370, 935], [370, 710], [25, 710]]
                 windows:
                   - {rect: [25, 45, 570, 30], street: Аэропорт}
-                furniture: [[30, 640, 195, 66]]
+                # L-shaped sofa under the windows and along the left, two armchairs and a round table (as in the HA picture)
+                furniture: [[96, 262, 400, 34], [96, 262, 34, 190], [30, 640, 195, 66]]
+                rounds: [[300, 585, 34], [222, 560, 30], [378, 560, 30]]
                 labels: [{text: плоттер, at: [128, 694]}]
                 lamps:
-                  cloud_left: [70, 120, 175, 160]
-                  cloud_center: [235, 100, 185, 195]
-                  spots: [300, 395, 115, 115]
+                  cloud_left: [60, 100, 150, 132]
+                  cloud_center: [228, 90, 172, 150]
+                  cloud_right: [392, 100, 150, 132]
+                  spots: [258, 360, 124, 118]
                   plotter: [48, 652, 160, 18]
                   mirror: [560, 712, 18, 215]
                   tracks: [42, 150, 16, 420]
                   shelving: [560, 150, 18, 420]
-                shapes: {cloud_left: cloud, cloud_center: cloud, spots: dots}
+                shapes: {cloud_left: cloud, cloud_center: cloud, cloud_right: cloud, spots: dots, tracks: track}
             nodes:
               - {id: l1, name: Линия 1, kind: light, driver: "ha:office", zone: Архитекторы, ref: switch.1}
               - {id: l2, name: Линия 2, kind: light, driver: "ha:office", zone: Архитекторы, ref: switch.2}

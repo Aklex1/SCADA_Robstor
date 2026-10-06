@@ -660,3 +660,9 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .pick-group { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .rp-lamp.foreign { opacity: .28; cursor: default; }
 .rp-lamp.foreign .rp-lamp-label { opacity: .7; }
+.rp-cloud-body { stroke: rgba(255,255,255,.18); stroke-width: 2; }
+.rp-lamp.on .rp-cloud-body { stroke: #fff1c2; filter: drop-shadow(0 0 18px rgba(255, 201, 77, .95)); }
+.rp-cloud-shine { fill: rgba(255,255,255,.14); pointer-events: none; }
+.rp-lamp.on .rp-cloud-shine { fill: rgba(255,255,255,.45); }
+.rp-lamp.offline .rp-cloud-body { opacity: .5; stroke-dasharray: 8 6; }
+.rp-rail { fill: var(--border2); }

@@ -6,12 +6,13 @@ import React, { useId } from "react";
 import { can, canSys, lightsToOff, useStore } from "../store.jsx";
 
 // a cloud-like blob in a 0..1 box (decorative «Облако» lamps)
-const CLOUD = [[0.16, 0.58], [0.02, 0.42, 0.12, 0.12, 0.38, 0.16], [0.5, 0.0, 0.8, 0.02, 0.86, 0.26], [1.02, 0.36, 1.0, 0.72, 0.78, 0.8],
-  [0.7, 1.0, 0.4, 1.0, 0.32, 0.86], [0.1, 0.9, 0.02, 0.7, 0.16, 0.58]];
-// the cloud path in plan units (no scale transform: strokes keep their width)
+// a puffy cloud in a 0..1 box: flat bottom and four round puffs (arcs scale with the box)
+const PUFFS = [[0.16, 0.86], [0.08, 0.56, 0.17, 0.2], [0.33, 0.27, 0.21, 0.25], [0.74, 0.3, 0.25, 0.27], [0.9, 0.62, 0.15, 0.2], [0.82, 0.86, 0.12, 0.14]];
 const cloudPath = (x, y, w, h) => {
-  const p = (i, j) => `${(x + CLOUD[i][j] * w).toFixed(1)},${(y + CLOUD[i][j + 1] * h).toFixed(1)}`;
-  return `M${p(0, 0)} ` + CLOUD.slice(1).map((_, k) => `C${p(k + 1, 0)} ${p(k + 1, 2)} ${p(k + 1, 4)}`).join(" ") + " Z";
+  const P = (px, py) => `${(x + px * w).toFixed(1)},${(y + py * h).toFixed(1)}`;
+  let d = `M${P(...PUFFS[0])}`;
+  for (const [px, py, rx, ry] of PUFFS.slice(1)) d += ` A${(rx * w).toFixed(1)},${(ry * h).toFixed(1)} 0 0 1 ${P(px, py)}`;
+  return d + " Z";
 };
 const DOTS = [[0.15, 0.2], [0.45, 0.1], [0.8, 0.2], [0.3, 0.45], [0.65, 0.42], [0.1, 0.7], [0.48, 0.72], [0.85, 0.68], [0.3, 0.95], [0.7, 0.95]];
 
@@ -53,6 +54,15 @@ export default function RoomPlan({ plan, segment, onSelect, selected, only }) {
       </div>
       <svg className="rp-svg" viewBox={`${vx} ${vy} ${vw} ${vh}`} role="img" aria-label={plan.title}>
         <defs>
+          <linearGradient id={uid + "cloudon"} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#fff3c4" />
+            <stop offset="55%" stopColor="#ffd25e" />
+            <stop offset="100%" stopColor="#f2a93b" />
+          </linearGradient>
+          <linearGradient id={uid + "cloudoff"} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#8b97a8" />
+            <stop offset="100%" stopColor="#566273" />
+          </linearGradient>
           <radialGradient id={uid + "glow"}>
             <stop offset="0%" stopColor="#ffd77a" stopOpacity=".7" />
             <stop offset="45%" stopColor="#ffbf47" stopOpacity=".25" />
@@ -84,7 +94,8 @@ export default function RoomPlan({ plan, segment, onSelect, selected, only }) {
         })}
         {(plan.labels || []).map((l, i) => <text key={"l" + i} className="rp-area" fontSize={fs * 1.15} x={l.at[0]} y={l.at[1]} textAnchor="middle">{l.text}</text>)}
         {(plan.green || []).map((g, i) => <rect key={"g" + i} className="rp-green" x={g[0]} y={g[1]} width={g[2]} height={g[3]} rx="18" />)}
-        {(plan.furniture || []).map((f, i) => <rect key={"f" + i} className="rp-furn" x={f[0]} y={f[1]} width={f[2]} height={f[3]} rx="26" />)}
+        {(plan.furniture || []).map((f, i) => <rect key={"f" + i} className="rp-furn" x={f[0]} y={f[1]} width={f[2]} height={f[3]} rx={Math.min(26, Math.min(f[2], f[3]) / 2.5)} />)}
+        {(plan.rounds || []).map((c, i) => <circle key={"r" + i} className="rp-furn" cx={c[0]} cy={c[1]} r={c[2]} />)}
         {lamps.map(({ n, r }) => states[n.full_id]?.value === "on" &&
           <ellipse key={"p" + n.full_id} className="rp-pool" cx={r[0] + r[2] / 2} cy={r[1] + r[3] / 2} rx={Math.max(r[2], r[3]) * 0.8} ry={Math.max(r[2], r[3]) * 0.8} fill={`url(#${uid}glow)`} />)}
         {(plan.seats || []).map((s, i) => <circle key={"s" + i} className="rp-seat" cx={s[0]} cy={s[1]} r="42" />)}
@@ -95,7 +106,7 @@ export default function RoomPlan({ plan, segment, onSelect, selected, only }) {
           const on = st?.value === "on", off = !st?.available;
           const [x, y, w, h] = r;
           const shape = plan.shapes?.[n.id] || "bar";
-          const vertical = shape === "bar" && h > w;
+          const vertical = (shape === "bar" || shape === "track") && h > w;
           const label = shortName(n.name);
           // beside a vertical bar (to the left), above a horizontal bar, a cloud or a group of spots
           const inside = shape === "cloud"; // a cloud carries its name inside
@@ -108,7 +119,20 @@ export default function RoomPlan({ plan, segment, onSelect, selected, only }) {
               onDoubleClick={() => (!only || only.has(n.full_id)) && toggle(n)}>
               <title>{n.name} — {off ? "нет связи" : on ? "включена" : "выключена"}{modes[n.full_id] ? " (Авто)" : ""}</title>
               <rect className="rp-hit" x={x - 24} y={y - 24} width={w + 48} height={h + 48} rx="20" />
-              {shape === "cloud" && <path className="rp-bar" d={cloudPath(x, y, w, h)} />}
+              {shape === "cloud" && (
+                <g className="rp-cloud">
+                  <path d={cloudPath(x, y, w, h)} fill={`url(#${uid}${on ? "cloudon" : "cloudoff"})`} className="rp-cloud-body" />
+                  <path d={cloudPath(x + w * 0.12, y + h * 0.12, w * 0.5, h * 0.35)} className="rp-cloud-shine" />
+                </g>
+              )}
+              {shape === "track" && ( // a rail with spot lights along it
+                <g>
+                  <rect className="rp-rail" x={x + w * 0.3} y={y} width={w * 0.4} height={h} rx={w * 0.2} />
+                  {Array.from({ length: Math.max(3, Math.round(h / 70)) }, (_, i, a) => (
+                    <circle key={i} className="rp-bar" cx={x + w / 2} cy={y + 18 + (i * (h - 36)) / (a.length - 1)} r={w * 0.62} />
+                  ))}
+                </g>
+              )}
               {shape === "dots" && DOTS.map(([dx, dy], i) => <circle key={i} className="rp-bar" cx={x + dx * w} cy={y + dy * h} r={Math.min(w, h) / 11} />)}
               {shape === "bar" && <rect className="rp-bar" x={x} y={y} width={w} height={h} rx={Math.min(16, Math.min(w, h) / 2)} />}
               <text className={"rp-lamp-label" + (inside ? " inside" : "")} fontSize={inside ? fs * 0.85 : fs} x={lx} y={ly} textAnchor={vertical ? (leftHalf ? "start" : "end") : "middle"}>{label}</text>
