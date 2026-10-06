@@ -102,7 +102,7 @@ func (h *Hub) installLocked(p *config.Plant) {
 	h.byRef = map[string][]string{}
 	h.composite = map[string][]string{}
 	for id, n := range p.Nodes {
-		if n.Ref != "" { // action nodes (script buttons) have no state entity
+		if n.Ref != "" && n.Kind != "action" { // action nodes (script buttons, «сброс аварий») are commands, not states
 			h.byRef[n.Driver+"|"+n.Ref] = append(h.byRef[n.Driver+"|"+n.Ref], id)
 		}
 		for _, r := range n.StateRefs {
