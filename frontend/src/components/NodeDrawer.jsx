@@ -50,11 +50,17 @@ function Controls({ node, st, disabled }) {
       return <div className="row"><button disabled={disabled} onClick={() => c("open")}>▲ Открыть</button>
         <button disabled={disabled} onClick={() => c("stop")}>■ Стоп</button>
         <button disabled={disabled} onClick={() => c("close")}>▼ Закрыть</button></div>;
-    case "action":
+    case "action": {
+      // portieres slide sideways: «открыть / закрыть» instead of the roller blinds' «вверх / вниз»
+      const portiere = /портьер/i.test(node.name);
+      const labels = portiere
+        ? { up: "◀▶ Открыть", stop: "■ Стоп", down: "▶◀ Закрыть", reset: "⟲ Сброс аварии" }
+        : { up: "▲ Вверх", stop: "■ Стоп", down: "▼ Вниз", reset: "⟲ Сброс аварии" };
       return <div className="row">{["up", "stop", "down", "reset"].filter((a) => node.actions?.[a]).map((a) =>
         <button key={a} className={a === "reset" ? "danger" : ""} disabled={disabled}
           onClick={() => (a !== "reset" || confirm("Сбросить аварию частотных преобразователей?")) && c(a)}>
-          {{ up: "▲ Вверх", stop: "■ Стоп", down: "▼ Вниз", reset: "⟲ Сброс аварии" }[a]}</button>)}</div>;
+          {labels[a]}</button>)}</div>;
+    }
     case "climate": {
       const t = st?.attrs?.temperature;
       return <div style={{ display: "grid", gap: 10 }}>
