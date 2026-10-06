@@ -2,15 +2,17 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
-	"log/slog"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,7 +43,8 @@ var piperVoices = []piperVoice{
 }
 
 // Vosk TTS (alphacephei, VITS + BERT prosody, Apache-2.0): more natural Russian, 5 voices in one model.
-//   VOSK_DIR (default .tools/vosk): vosk_worker.py + vosk-model-tts-ru-*/ ; python: .tools/voskvenv
+//
+//	VOSK_DIR (default .tools/vosk): vosk_worker.py + vosk-model-tts-ru-*/ ; python: .tools/voskvenv
 var voskVoices = []piperVoice{
 	{"vosk0", "", "Vosk: женский 1", "female", "vosk", 0},
 	{"vosk1", "", "Vosk: женский 2", "female", "vosk", 1},
@@ -57,7 +60,15 @@ func voskDir() string {
 	return filepath.Join(".tools", "vosk")
 }
 
-func voskPython() string { return filepath.Join(filepath.Dir(voskDir()), "voskvenv", "Scripts", "python.exe") }
+func voskPython() string {
+	if p := os.Getenv("VOSK_PYTHON"); p != "" {
+		return p
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(filepath.Dir(voskDir()), "voskvenv", "Scripts", "python.exe")
+	}
+	return filepath.Join(filepath.Dir(voskDir()), "voskvenv", "bin", "python")
+}
 
 // voskModel: the newest vosk-model-tts-ru-* folder.
 func voskModel() string {
@@ -87,8 +98,65 @@ func piperExe() string {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// Remote TTS (Linux server in Docker): TTS_URL=http://tts:5002 — the «tts» container (Piper + Vosk) lists its
+// voices at GET /voices and speaks at POST /synth {voice, rate, text} -> audio/wav. Without TTS_URL the voices
+// installed next to SCADA are used (Windows: .tools/piper, .tools/vosk).
+func ttsURL() string { return strings.TrimRight(os.Getenv("TTS_URL"), "/") }
+
+var remoteVoices struct {
+	sync.Mutex
+	at   time.Time
+	list []piperVoice
+}
+
+func remoteVoiceList() []piperVoice {
+	remoteVoices.Lock()
+	defer remoteVoices.Unlock()
+	if time.Since(remoteVoices.at) < 30*time.Second {
+		return remoteVoices.list
+	}
+	remoteVoices.at = time.Now()
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(ttsURL() + "/voices")
+	if err != nil {
+		return remoteVoices.list
+	}
+	defer resp.Body.Close()
+	var list []piperVoice
+	if json.NewDecoder(resp.Body).Decode(&list) == nil {
+		remoteVoices.list = list
+	}
+	return remoteVoices.list
+}
+
+func remoteSay(voiceID string, rate float64, text string) ([]byte, error) {
+	key := fmt.Sprintf("remote|%s|%.2f|%s", voiceID, rate, text)
+	if b, ok := ttsCache.get(key); ok {
+		return b, nil
+	}
+	body, _ := json.Marshal(map[string]any{"voice": voiceID, "rate": rate, "text": text})
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Post(ttsURL()+"/synth", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("синтез речи недоступен: %w", err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("синтез речи: %s", strings.TrimSpace(string(b)))
+	}
+	if len([]rune(text)) <= 200 {
+		ttsCache.put(key, b)
+	}
+	return b, nil
+}
+
 // installedVoices: the voices whose model files are present (Vosk first: more natural).
 func installedVoices() []piperVoice {
+	if ttsURL() != "" {
+		return remoteVoiceList()
+	}
 	var out []piperVoice
 	if voskModel() != "" && fileExists(voskPython()) && fileExists(filepath.Join(voskDir(), "vosk_worker.py")) {
 		out = append(out, voskVoices...)
@@ -227,6 +295,9 @@ func (w *piperWorker) say(text string) ([]byte, error) {
 }
 
 func piperSay(voiceID string, rate float64, text string) ([]byte, error) {
+	if ttsURL() != "" {
+		return remoteSay(voiceID, rate, text)
+	}
 	var v piperVoice
 	for _, x := range installedVoices() {
 		if x.ID == voiceID {

@@ -32,6 +32,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TTS_URL: http://tts:5002                # voices of the assistant «Искра» (Piper + Vosk), service «tts» below
       SECRET_KEY_FILE: /app/data/secret.key   # encryption key of controller credentials (created on first start)
       TLS_DIR: /app/data/tls                  # self-signed HTTPS certificate (re-created when the host IPs change)
       BACKUP_DIR: /app/data/backups           # daily pg_dump + secret.key, 14 days (BACKUP_DIR: "off" to disable)
@@ -42,6 +43,16 @@ services:
     logging:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
+
+  # speech synthesis for the voice assistant: Piper + Vosk, models (~1 GB) downloaded once into ./data/tts
+  tts:
+    build: ./tts
+    restart: unless-stopped
+    volumes:
+      - ./data/tts:/models
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
 volumes:
   pgdata:
