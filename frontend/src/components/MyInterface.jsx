@@ -4,6 +4,8 @@ import React, { useMemo, useState } from "react";
 import { can, canSys, displayName, useStore } from "../store.jsx";
 import { Modal } from "./Automations.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
+import WindowWall from "./WindowWall.jsx";
+import RoomPlan from "./RoomPlan.jsx";
 import NodeDrawer from "./NodeDrawer.jsx";
 
 export function allLocations(plant) {
@@ -143,6 +145,59 @@ export function MyDevicesPage({ onEdit }) {
     }).filter((s) => s.nodes.length);
   }, [user.prefs, nodes, plant]);
 
+  // mimics for the chosen devices: room plans with the user's lamps, curtain facades with the user's windows
+  const chosen = useMemo(() => new Set(user.prefs?.devices || []), [user.prefs]);
+  const allSegs = useMemo(() => plant.floors.flatMap((f) => f.locations.flatMap((l) => l.segments)), [plant]);
+  const planOf = (seg) => {
+    const out = []; // [{plan, segment}] that show at least one chosen lamp
+    for (const s of allSegs) for (const pl of s.plans || []) {
+      const ids = Object.keys(pl.lamps || {}).map((k) => (k.includes(".") ? k : `${s.full_id}.${k}`));
+      if (ids.some((id) => chosen.has(id))) out.push({ plan: pl, segment: s, ids });
+    }
+    return out;
+  };
+
+  const renderSection = (s) => {
+    if (s.full_id === "_mine_light") {
+      const plans = planOf();
+      const onPlan = new Set(plans.flatMap((p) => p.ids));
+      const rest = { ...s, nodes: s.nodes.filter((n) => !onPlan.has(n.full_id)) };
+      return (
+        <>
+          {plans.length > 0 && (
+            <div className="rp-row">
+              {plans.map(({ plan, segment }) => (
+                <div key={segment.full_id + plan.title} style={{ flex: `${(plan.view?.[2] || 16) / (plan.view?.[3] || 9)} 1 0`, minWidth: 240 }}>
+                  <RoomPlan plan={plan} segment={segment} onSelect={setSel} selected={sel} only={chosen} />
+                </div>
+              ))}
+            </div>
+          )}
+          {rest.nodes.length > 0 && <SegmentPlan segment={rest} onSelect={setSel} selected={sel} />}
+        </>
+      );
+    }
+    if (s.full_id === "_mine_curtains") {
+      // curtains of facade sections (view "windows") as their facade, only the user's windows; the others as tiles
+      const bySeg = new Map();
+      const rest = [];
+      for (const n of s.nodes) {
+        const seg = allSegs.find((x) => x.full_id === n.segment);
+        if (seg?.view === "windows") {
+          if (!bySeg.has(seg.full_id)) bySeg.set(seg.full_id, { ...seg, nodes: [] });
+          bySeg.get(seg.full_id).nodes.push(seg.nodes.find((x) => x.full_id === n.full_id) || n);
+        } else rest.push(n);
+      }
+      return (
+        <>
+          {[...bySeg.values()].map((seg) => <WindowWall key={seg.full_id} segment={seg} onSelect={setSel} selected={sel} />)}
+          {rest.length > 0 && <SegmentPlan segment={{ ...s, nodes: rest }} onSelect={setSel} selected={sel} />}
+        </>
+      );
+    }
+    return <SegmentPlan segment={s} onSelect={setSel} selected={sel} />;
+  };
+
   return (
     <>
       <div className="page-head">
@@ -152,7 +207,7 @@ export function MyDevicesPage({ onEdit }) {
       {sections.length ? sections.map((s) => (
         <section key={s.full_id} className="card" style={{ marginBottom: 14 }}>
           <h2 style={{ marginBottom: 8 }}>{s.name} <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>{s.nodes.length}</span></h2>
-          <SegmentPlan segment={s} onSelect={setSel} selected={sel} />
+          {renderSection(s)}
         </section>
       )) : (
         <div className="card stub">Приборы не выбраны. <button className="primary" onClick={onEdit}>Выбрать</button></div>

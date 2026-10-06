@@ -17,7 +17,8 @@ const DOTS = [[0.15, 0.2], [0.45, 0.1], [0.8, 0.2], [0.3, 0.45], [0.65, 0.42], [
 
 const shortName = (s) => s.replace(/^Линия\s*/i, "").replace(/^Светильник над\s*/i, "над ").replace(/\s*светильники?$/i, "");
 
-export default function RoomPlan({ plan, segment, onSelect, selected }) {
+// only: Set of full ids the viewer may use («Мои приборы» of a regular user) — other lamps are drawn dim and inactive
+export default function RoomPlan({ plan, segment, onSelect, selected, only }) {
   const uid = useId().replace(/:/g, "");
   const { states, modes, user, control, act, nodes } = useStore();
   // a lamp key is a node id of this segment («l5») or a full id; a lamp moved to another section keeps its full id
@@ -29,7 +30,8 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
     if (!allowed || modes[n.full_id] || !st?.available) return onSelect(n.full_id);
     act.command(n.full_id, st.value === "on" ? "off" : "on");
   };
-  const onCount = lamps.filter((l) => states[l.n.full_id]?.value === "on").length;
+  const own = only ? lamps.filter((l) => only.has(l.n.full_id)) : lamps;
+  const onCount = own.filter((l) => states[l.n.full_id]?.value === "on").length;
   const [vx, vy, vw, vh] = plan.view || [0, 0, 1000, 600];
   const streets = (plan.windows || []).filter((w) => w.street).map((w) => w.street);
   // text sizes follow the plan size (a small room gets smaller labels)
@@ -39,12 +41,12 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
       <div className="rp-head">
         <div>
           <div className="rp-title">{plan.title}</div>
-          <div className="rp-sub">{streets.length ? `окна: ${streets.map((s) => "ул. " + s).join(", ")} · ` : ""}включено {onCount} из {lamps.length}</div>
+          <div className="rp-sub">{streets.length ? `окна: ${streets.map((s) => "ул. " + s).join(", ")} · ` : ""}{only ? "ваших ламп " : ""}включено {onCount} из {own.length}</div>
         </div>
         <div className="row" style={{ gap: 8, alignItems: "center" }}>
           {vw > vh && <span className="muted" style={{ fontSize: 11 }}>лампа: нажатие — управление, двойное — вкл/выкл</span>}
           {(() => {
-            const off = lightsToOff(lamps.map((l) => l.n), { states, modes, control, user });
+            const off = lightsToOff(lamps.map((l) => l.n).filter((n) => !only || only.has(n.full_id)), { states, modes, control, user });
             return off.length > 0 && <button className="ghost small-btn" onClick={() => off.forEach((id) => act.command(id, "off"))}>⏻ выключить всё</button>;
           })()}
         </div>
@@ -101,8 +103,9 @@ export default function RoomPlan({ plan, segment, onSelect, selected }) {
           const lx = vertical ? (leftHalf ? x + w + fs * 0.4 : x - fs * 0.4) : x + w / 2;
           const ly = inside ? y + h / 2 + fs * 0.35 : vertical ? y + h / 2 + fs * 0.35 : y - fs * 0.45;
           return (
-            <g key={n.full_id} className={"rp-lamp" + (on ? " on" : "") + (off ? " offline" : "") + (selected === n.full_id ? " selected" : "")}
-              role="button" tabIndex={0} onClick={() => onSelect(n.full_id)} onDoubleClick={() => toggle(n)}>
+            <g key={n.full_id} className={"rp-lamp" + (on ? " on" : "") + (off ? " offline" : "") + (selected === n.full_id ? " selected" : "") + (only && !only.has(n.full_id) ? " foreign" : "")}
+              role="button" tabIndex={0} onClick={() => (!only || only.has(n.full_id)) && onSelect(n.full_id)}
+              onDoubleClick={() => (!only || only.has(n.full_id)) && toggle(n)}>
               <title>{n.name} — {off ? "нет связи" : on ? "включена" : "выключена"}{modes[n.full_id] ? " (Авто)" : ""}</title>
               <rect className="rp-hit" x={x - 24} y={y - 24} width={w + 48} height={h + 48} rx="20" />
               {shape === "cloud" && <path className="rp-bar" d={cloudPath(x, y, w, h)} />}
