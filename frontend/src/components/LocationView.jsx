@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { can, canSys, lightsToOff, useStore } from "../store.jsx";
+import { can, canSys, groupTargets, lightsToOff, useStore } from "../store.jsx";
 import { api } from "../api.js";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
@@ -185,13 +185,19 @@ export default function LocationView({ location, extra }) {
                   ) : (
                     <span className={"badge " + (unlocked ? "unlock" : "lock")}>{unlocked ? "управление" : "наблюдение"}</span>
                   )}
-                  {!editing && seg.system === "lighting" && (() => {
-                    const off = lightsToOff(seg.nodes || [], { states, modes, control, user });
-                    return off.length > 0 && (
-                      <button className="ghost small-btn" title="Выключить все включённые лампы раздела" onClick={() => off.forEach((id) => act.command(id, "off"))}>
-                        ⏻ выключить всё ({off.length})
-                      </button>
-                    );
+                  {!editing && (() => {
+                    const ctx = { states, modes, control, user };
+                    const on = groupTargets(seg.nodes || [], "on", ctx), off = groupTargets(seg.nodes || [], "off", ctx);
+                    const cover = (seg.nodes || []).some((n) => n.kind === "cover");
+                    const cmd = (n, want) => (n.kind === "cover" ? (want === "on" ? "open" : "close") : want);
+                    const run = (ids, want) => ids.forEach((id) => act.command(id, cmd(nodes[id], want)));
+                    return <>
+                      {on.length > 0 && <button className="ghost small-btn" title={`Включить всё выключенное в «${seg.name}» (ручной режим)`}
+                        onClick={() => (on.length < 6 || confirm(`${cover ? "Открыть" : "Включить"} ${on.length} устр. в «${seg.name}»?`)) && run(on, "on")}>
+                        {cover ? "▲ открыть все" : "⏻ вкл все"} ({on.length})</button>}
+                      {off.length > 0 && <button className="ghost small-btn" title={`Выключить всё включённое в «${seg.name}» (ручной режим)`}
+                        onClick={() => run(off, "off")}>{cover ? "▼ закрыть все" : "⭘ выкл все"} ({off.length})</button>}
+                    </>;
                   })()}
                   {ids.length > 0 && <ModeSwitch small value={aggregateMode(ids, modes)} disabled={!isOp || !canSys(user, seg.system)} onChange={(v) => act.segmentMode(seg.full_id, v)} />}
                 </>}

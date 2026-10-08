@@ -221,6 +221,20 @@ export const SYSTEMS_RU = { lighting: "Освещение", curtains: "Штор�
 
 // control rights by system inside the user's locations (empty list = all systems)
 // lamps that are on and this user may switch off now (manual mode, control unlocked, rights)
+// «вкл все / выкл все» of a section: devices the user may switch right now (manual mode, control unlocked, online)
+// that are not yet in the wanted state. Curtains (cover): open / close. Command buttons (action) are left out.
+const ONOFF = ["light", "relay", "fan", "valve", "vent", "climate"];
+export function groupTargets(list, want, { states, modes, control, user }) {
+  return list.filter((n) => {
+    const st = states[n.full_id];
+    if (n.hidden || !st?.available || modes[n.full_id] || !control[n.segment] || !can(user, "user") || !canSys(user, n.system)) return false;
+    if (n.kind === "cover") return want === "on" ? st.value !== "open" : st.value !== "closed";
+    if (!ONOFF.includes(n.kind)) return false;
+    const on = n.kind === "climate" ? st.value !== "off" : st.value === "on";
+    return want === "on" ? !on : on;
+  }).map((n) => n.full_id);
+}
+
 export function lightsToOff(list, { states, modes, control, user }) {
   return list.filter((n) => n.kind === "light" && !n.hidden && states[n.full_id]?.value === "on" && states[n.full_id]?.available
     && !modes[n.full_id] && control[n.segment] && can(user, "user") && canSys(user, n.system)).map((n) => n.full_id);
