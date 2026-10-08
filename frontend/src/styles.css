@@ -58,6 +58,7 @@ a { color: var(--blue); }
 .conn { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px color-mix(in srgb, var(--green) 70%, transparent); flex: none; }
 .dot.bad { background: var(--red); box-shadow: 0 0 10px color-mix(in srgb, var(--red) 70%, transparent); }
+.dot.off { background: var(--muted); box-shadow: none; }
 .alarm-btn { display: flex; align-items: center; gap: 7px; padding: 7px 12px; }
 .alarm-btn.hot { background: var(--red-bg); border-color: var(--red); color: var(--red); animation: blink 1s steps(2) infinite; }
 .alarm-btn.warm { border-color: var(--yellow); color: var(--yellow); }

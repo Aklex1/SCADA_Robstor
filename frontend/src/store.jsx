@@ -19,6 +19,7 @@ const initial = {
   layouts: {},       // segment full_id -> {size, preset}
   ws: false,
   toasts: [],
+  season: null, // heating season + cooling interlock (GET /api/season)
 };
 
 function reducer(s, a) {
@@ -28,6 +29,7 @@ function reducer(s, a) {
     case "logout": return { ...initial };
     case "security": return { ...s, security: a.data };
     case "voice": return { ...s, voice: a.data };
+    case "season": return { ...s, season: a.data };
     case "plant": {
       const nodes = {};
       for (const f of a.plant.floors)
@@ -80,6 +82,7 @@ export function StoreProvider({ children }) {
     dispatch({ type: "security", data: security });
     if (me.must_change_pw) { dispatch({ type: "user", user: me }); return; } // only the password form until changed
     api("/api/voice").then((v) => dispatch({ type: "voice", data: v })).catch(() => {});
+    api("/api/season").then((v) => dispatch({ type: "season", data: v })).catch(() => {});
     const [user, plant, alarms, journal, automations, autoTypes] = await Promise.all([
       api("/api/me"), api("/api/plant"), api("/api/alarms"), api("/api/journal?limit=100"),
       api("/api/automations"), api("/api/automation-types"),
@@ -157,6 +160,14 @@ export function StoreProvider({ children }) {
     },
     async updateDevice(id, patch) {
       try { await api(`/api/devices/${encodeURIComponent(id)}`, { method: "PUT", body: patch }); return true; }
+      catch (e) { toast(e.message, "error"); return false; }
+    },
+    async seasonBlock(id, on) {
+      try { dispatch({ type: "season", data: await api(`/api/season/block/${encodeURIComponent(id)}`, { method: "PUT", body: { on } }) }); return true; }
+      catch (e) { toast(e.message, "error"); return false; }
+    },
+    async seasonSave(params) {
+      try { dispatch({ type: "season", data: await api("/api/season", { method: "PUT", body: params }) }); toast("Сохранено"); return true; }
       catch (e) { toast(e.message, "error"); return false; }
     },
     async deleteDevice(id) {

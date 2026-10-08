@@ -38,8 +38,12 @@ function vfdOf(node) {
   return { base: k.slice(0, i), slave: k.slice(i + 1) };
 }
 
+// cooling-capable modes of a unit (its own «авто» and «осушение» can cool too)
+const COOL_MODES = ["cool", "heat_cool", "auto", "dry"];
+const coolBlocked = (season, id) => !!season?.active && (season.params?.block || []).includes(id);
+
 function Controls({ node, st, disabled }) {
-  const { act, nodes } = useStore();
+  const { act, nodes, season } = useStore();
   const c = (a, v) => act.command(node.full_id, a, v);
   const on = isOnState(node.kind, st?.value);
   switch (node.kind) {
@@ -63,13 +67,17 @@ function Controls({ node, st, disabled }) {
     }
     case "climate": {
       const t = st?.attrs?.temperature;
+      const noCool = coolBlocked(season, node.full_id);
       return <div style={{ display: "grid", gap: 10 }}>
         <div className="row">
           <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")}>ВКЛ</button>
           <button className={!on ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>ВЫКЛ</button>
           {(st?.attrs?.hvac_modes || []).filter((m) => m !== "off").map((m) =>
-            <button key={m} className={st?.value === m ? "primary" : ""} disabled={disabled} onClick={() => c("set_hvac_mode", m)}>{stateRU("climate", { value: m, available: true })}</button>)}
+            <button key={m} className={st?.value === m ? "primary" : ""} disabled={disabled || (noCool && COOL_MODES.includes(m))}
+              title={noCool && COOL_MODES.includes(m) ? "отопительный сезон — охлаждение заблокировано" : undefined}
+              onClick={() => c("set_hvac_mode", m)}>{stateRU("climate", { value: m, available: true })}</button>)}
         </div>
+        {noCool && <div className="hint" style={{ marginTop: 0 }}>❄✕ Идёт отопительный сезон — охлаждение заблокировано ({season.reason}). «ВКЛ» включает нагрев.</div>}
         <div className="row">
           <span className="muted">Уставка</span>
           <button disabled={disabled || t == null} onClick={() => c("set_temperature", Number(t) - 0.5)}>−</button>
@@ -187,6 +195,26 @@ function MyAlias({ node }) {
   );
 }
 
+// «Блокировать охлаждение во время отопительного сезона» — refused from any source, even in «Ручной»;
+// a unit found cooling (wall remote) is switched off by the SCADA.
+function SeasonBlock({ node }) {
+  const { act, season } = useStore();
+  const on = (season?.params?.block || []).includes(node.full_id);
+  return (
+    <div>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" checked={on} disabled={!season} onChange={(e) => act.seasonBlock(node.full_id, e.target.checked)} />
+        <span>Блокировать охлаждение во время отопительного сезона</span>
+      </label>
+      <div className="hint" style={{ marginTop: 4 }}>
+        {season ? <>Сейчас: <b>{season.active ? "отопление идёт" : "отопления нет"}</b> — {season.reason}.</> : "Нет данных об отопительном сезоне."}
+        {" "}Охлаждение, «авто» и «осушение» не включатся ни вручную, ни сценарием, ни голосом; если кондиционер включат на охлаждение с пульта — SCADA его выключит.
+        Пороги — «Настройки → Отопительный сезон».
+      </div>
+    </div>
+  );
+}
+
 function AdminDevice({ node, onClose }) {
   const { act, plant, nodes } = useStore();
   const [name, setName] = useState(node.name);
@@ -207,6 +235,7 @@ function AdminDevice({ node, onClose }) {
           <input list={"zones-" + node.segment} value={zone} placeholder="без зоны" onChange={(e) => setZone(e.target.value)} style={{ flex: 1 }} />
           <datalist id={"zones-" + node.segment}>{zones.map((z) => <option key={z} value={z} />)}</datalist>
         </div>
+        {node.kind === "climate" && <SeasonBlock node={node} />}
         <div className="row">
           <button className="primary" disabled={!dirty || !name.trim()} onClick={() => act.updateDevice(node.full_id, { name: name.trim(), zone: zone.trim() })}>Сохранить</button>
           <button onClick={() => act.updateDevice(node.full_id, { name: node.name, zone: node.zone || "", hidden: !node.hidden })}>

@@ -107,6 +107,7 @@ func main() {
 	alarms := core.NewAlarms(hub, log, notifiers...)
 	sched := core.NewScheduler(hub, log, tz)
 	auto := core.NewEngine(hub, log, tz)
+	season := core.NewSeason(hub, log)
 	ctrls.SetEngine(auto)
 	if lat, lon := env.Get("SITE_LAT", ""), env.Get("SITE_LON", ""); lat != "" && lon != "" { // sunrise/sunset for lighting
 		fmt.Sscan(lat, &auto.Lat)
@@ -117,6 +118,7 @@ func main() {
 	go alarms.Run(ctx)
 	go sched.Run(ctx)
 	go auto.Run(ctx)
+	go season.Run(ctx)
 	go bot.Run(ctx)
 	go core.RunHeartbeat(ctx, hub, time.Minute, log)
 	ctrlBackupDir := env.Get("CONTROLLER_BACKUP_DIR", "")
@@ -142,7 +144,7 @@ func main() {
 	}
 	hub.Journal(ctx, store.JournalEntry{Category: "system", Source: "system", Message: "SCADA запущена"})
 
-	apiSrv := &api.API{Hub: hub, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
+	apiSrv := &api.API{Hub: hub, Season: season, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
 		WebDir: env.Get("WEB_DIR", "web"), TZ: tz}
 	go apiSrv.WarmVoice(ctx) // the Vosk voice loads ~2 min: start right away, not on the first phrase
 	srv := &http.Server{

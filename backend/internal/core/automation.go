@@ -923,6 +923,15 @@ func (e *Engine) runAC(ctx context.Context, a *Automation) AutoStatus {
 		}
 	}
 	mode := str(pr, "mode", "auto")
+	if e.hub.CoolBlocked != nil && e.hub.CoolBlocked(acID) { // heating season: this unit may only heat
+		switch mode {
+		case "cool":
+			mode = "off"
+		case "auto":
+			mode = "heat"
+		}
+		st.Warning = "отопительный сезон — охлаждение заблокировано"
+	}
 	t, fresh := e.input(a, "temp", num(pr, "sensor_timeout", 30))
 	cur, want := ac.Value, ac.Value
 	switch {

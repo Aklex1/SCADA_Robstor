@@ -28,6 +28,7 @@ import (
 )
 
 type API struct {
+	Season      *core.Season
 	Hub         *core.Hub
 	Alarms      *core.Alarms
 	Scheduler   *core.Scheduler
@@ -103,6 +104,9 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("PUT /api/voice", a.need(auth.Admin, a.voiceSave))
 	priv.HandleFunc("POST /api/voice/command", a.voiceCommand)
 	priv.HandleFunc("POST /api/voice/tts", a.voiceTTS)
+	priv.HandleFunc("GET /api/season", a.seasonGet)
+	priv.HandleFunc("PUT /api/season", a.need(auth.Admin, a.seasonSave))
+	priv.HandleFunc("PUT /api/season/block/{node}", a.need(auth.Admin, a.seasonBlock))
 	priv.HandleFunc("GET /api/voice/jokes", a.need(auth.Admin, a.voiceJokesGet))
 	priv.HandleFunc("PUT /api/voice/jokes", a.need(auth.Admin, a.voiceJokesSave))
 	priv.HandleFunc("POST /api/itp/{segment}/write", a.need(auth.Operator, a.itpWrite))

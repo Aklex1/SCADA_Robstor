@@ -79,6 +79,9 @@ type Hub struct {
 	rtLast   time.Time
 
 	OnAutoEnabled func(nodeIDs []string) // scheduler hook
+	// CommandGuard may refuse or rewrite a command (heating-season cooling interlock)
+	CommandGuard func(n *config.Node, c *drivers.Command) error
+	CoolBlocked  func(nodeID string) bool // cooling of the unit is forbidden right now
 }
 
 func NewHub(p *config.Plant, st *store.Store, log *slog.Logger) *Hub {
@@ -561,11 +564,19 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 	if n.ReadOnly() {
 		return ErrReadOnly
 	}
-	if !h.ControlEnabled(n.Segment) {
+	// the interlock may switch a unit off even in a «только наблюдение» segment
+	if !h.ControlEnabled(n.Segment) && !(a.Source == "interlock" && c.Action == "off") {
 		return ErrLocked
 	}
 	if (a.Source == "ui" || a.Source == "telegram" || a.Source == "voice") && h.IsAuto(nodeID) {
 		return ErrAutoMode
+	}
+	if h.CommandGuard != nil {
+		if err := h.CommandGuard(n, &c); err != nil {
+			h.journal(ctx, store.JournalEntry{Level: "warning", Category: "command", Username: a.User, Source: a.Source, NodeID: nodeID,
+				Location: n.Location, Message: fmt.Sprintf("%s: %s (%v) — отклонено: %v", n.Name, actionRU(c.Action), c.Value, err)})
+			return err
+		}
 	}
 	h.mu.RLock()
 	d := h.drivers[n.Driver]

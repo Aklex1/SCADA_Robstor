@@ -109,6 +109,47 @@ function VoiceJokes() {
   );
 }
 
+// Heating season: when «отопление идёт», air conditioners with «Блокировать охлаждение…» (checkbox in their card) can't cool.
+function SeasonCard() {
+  const { season, nodes, act } = useStore();
+  const [f, setF] = useState(null);
+  useEffect(() => { if (season && !f) setF(season.params); }, [season]);
+  if (!season || !f) return null;
+  const num = (k) => (e) => setF({ ...f, [k]: Number(e.target.value) });
+  const src = nodes[season.params.source];
+  const blocked = (season.params.block || []).map((id) => nodes[id]).filter(Boolean);
+  return (
+    <section className="card" style={{ display: "grid", gap: 10, maxWidth: 760, marginBottom: 18 }}>
+      <h2>Отопительный сезон</h2>
+      <div className="row">
+        <span className={"dot" + (season.active ? "" : " off")} />
+        <b>{season.active ? "Отопление идёт" : "Отопления нет"}</b>
+        <span className="muted">— {season.reason}</span>
+      </div>
+      <div className="hint" style={{ marginTop: 0 }}>
+        Признак — температура подачи ИТП{src ? <> («{src.name}»{season.supply != null ? `, сейчас ${season.supply.toFixed(0)} °C` : ""})</> : ""}: выше верхнего порога —
+        отопление идёт, ниже нижнего — нет; смена после задержки. Нет данных ИТП — по уличной температуре.
+      </div>
+      <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
+        <label className="row" style={{ gap: 6 }}>Режим
+          <select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>
+            <option value="auto">авто по датчикам</option>
+            <option value="on">принудительно: отопление идёт</option>
+            <option value="off">принудительно: отопления нет</option>
+          </select></label>
+        <label className="row" style={{ gap: 6 }}>подача ≥ <input type="number" style={{ width: 64 }} value={f.on_above} onChange={num("on_above")} /> °C — идёт</label>
+        <label className="row" style={{ gap: 6 }}>≤ <input type="number" style={{ width: 64 }} value={f.off_below} onChange={num("off_below")} /> °C — нет</label>
+        <label className="row" style={{ gap: 6 }}>задержка <input type="number" style={{ width: 64 }} value={f.delay_min} onChange={num("delay_min")} /> мин</label>
+        <label className="row" style={{ gap: 6 }}>без ИТП: улица &lt; <input type="number" style={{ width: 64 }} value={f.street_below} onChange={num("street_below")} /> °C</label>
+        <button className="primary" onClick={() => act.seasonSave(f)}>Сохранить</button>
+      </div>
+      <div className="muted" style={{ fontSize: 13 }}>
+        Блокировка охлаждения: {blocked.length ? blocked.map((n) => n.name).join(", ") : "ни у одного кондиционера"} (галочка в карточке кондиционера, раздел «Устройство»).
+      </div>
+    </section>
+  );
+}
+
 function VoiceCard() {
   const { toast, dispatch } = useStore();
   const [v, setV] = useState(null);
@@ -233,6 +274,7 @@ export default function SettingsPage() {
 
       <SecurityCard />
       <VoiceCard />
+      <SeasonCard />
 
       <section className="card" style={{ display: "grid", gap: 12, maxWidth: 760, marginBottom: 18 }}>
         <h2>Telegram-бот</h2>
