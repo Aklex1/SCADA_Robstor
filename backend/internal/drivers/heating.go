@@ -63,6 +63,17 @@ type vfdState struct {
 	startFailed                           bool // did not start after 2 fault resets (cleared when running)
 }
 
+// z2mExpose: a capability of a Zigbee2MQTT device; composite ones (switch, light…) carry Features.
+// Access bits: 1 = published, 2 = settable, 4 = gettable.
+type z2mExpose struct {
+	Type     string      `json:"type"`
+	Name     string      `json:"name"`
+	Property string      `json:"property"`
+	Unit     string      `json:"unit"`
+	Access   int         `json:"access"`
+	Features []z2mExpose `json:"features"`
+}
+
 type z2mDevice struct {
 	Name        string `json:"friendly_name"`
 	IEEE        string `json:"ieee_address"`
@@ -70,16 +81,10 @@ type z2mDevice struct {
 	Interviewed bool   `json:"interview_completed"`
 	Supported   bool   `json:"supported"`
 	Def         *struct {
-		Model       string `json:"model"`
-		Vendor      string `json:"vendor"`
-		Description string `json:"description"`
-		Exposes     []struct {
-			Type     string `json:"type"`
-			Property string `json:"property"`
-			Features []struct {
-				Property string `json:"property"`
-			} `json:"features"`
-		} `json:"exposes"`
+		Model       string      `json:"model"`
+		Vendor      string      `json:"vendor"`
+		Description string      `json:"description"`
+		Exposes     []z2mExpose `json:"exposes"`
 	} `json:"definition"`
 }
 

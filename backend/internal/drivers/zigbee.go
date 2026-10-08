@@ -14,14 +14,54 @@ import (
 // open/close permit join, watch devices joining, rename a device to the name SCADA expects.
 
 type ZigbeeDevice struct {
-	IEEE        string `json:"ieee"`
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Model       string `json:"model"`
-	Vendor      string `json:"vendor"`
-	Description string `json:"description"`
-	Interviewed bool   `json:"interviewed"`
-	Supported   bool   `json:"supported"`
+	IEEE        string       `json:"ieee"`
+	Name        string       `json:"name"`
+	Type        string       `json:"type"`
+	Model       string       `json:"model"`
+	Vendor      string       `json:"vendor"`
+	Description string       `json:"description"`
+	Interviewed bool         `json:"interviewed"`
+	Supported   bool         `json:"supported"`
+	Props       []ZigbeeProp `json:"props"` // what the device reports / switches («свободная конфигурация»)
+}
+
+// ZigbeeProp: one property of a device that can become a SCADA node (ref z2m:<name>/<property>).
+type ZigbeeProp struct {
+	Property string `json:"property"`
+	Kind     string `json:"kind"` // suggested: relay (switchable state) | sensor
+	Unit     string `json:"unit,omitempty"`
+	Settable bool   `json:"settable"`
+}
+
+// service properties of every device: not offered as SCADA nodes
+var zbSkip = map[string]bool{"linkquality": true, "update": true, "update_available": true, "power_on_behavior": true, "child_lock": true,
+	"indicator_mode": true, "switch_type": true, "identify": true, "effect": true, "color_options": true, "backlight_mode": true}
+
+func zigbeeProps(ex []z2mExpose) []ZigbeeProp {
+	var out []ZigbeeProp
+	seen := map[string]bool{}
+	var walk func([]z2mExpose)
+	walk = func(list []z2mExpose) {
+		for _, e := range list {
+			if len(e.Features) > 0 {
+				walk(e.Features)
+				continue
+			}
+			if e.Property == "" || seen[e.Property] || zbSkip[e.Property] {
+				continue
+			}
+			seen[e.Property] = true
+			p := ZigbeeProp{Property: e.Property, Unit: e.Unit, Settable: e.Access&2 != 0, Kind: "sensor"}
+			if e.Type == "binary" && p.Settable && (e.Property == "state" || strings.HasPrefix(e.Property, "state_")) {
+				p.Kind = "relay"
+			} else if e.Type != "numeric" && e.Type != "binary" {
+				continue // enums, text, composites without features: configuration, not states
+			}
+			out = append(out, p)
+		}
+	}
+	walk(ex)
+	return out
 }
 
 type ZigbeeEvent struct {
@@ -152,6 +192,7 @@ func (h *Heating) ZigbeeStatus() ZigbeeStatus {
 		zd := ZigbeeDevice{IEEE: d.IEEE, Name: d.Name, Type: d.Type, Interviewed: d.Interviewed, Supported: d.Supported}
 		if d.Def != nil {
 			zd.Model, zd.Vendor, zd.Description = d.Def.Model, d.Def.Vendor, d.Def.Description
+			zd.Props = zigbeeProps(d.Def.Exposes)
 		}
 		st.Devices = append(st.Devices, zd)
 	}

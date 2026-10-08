@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import { useStore } from "../store.jsx";
 import { Modal } from "./Automations.jsx";
 
+const FREE = "__free__"; // «свободная конфигурация» in the role list
 const fmtT = (t) => new Date(t).toLocaleTimeString("ru-RU");
 
 function usePoll(url, ms = 2000) {
@@ -20,6 +21,89 @@ function usePoll(url, ms = 2000) {
 }
 
 // ---------------------------------------------------------------- Zigbee pairing
+
+// «Свободная конфигурация»: a device outside the preset schemes — own name, chosen properties become SCADA devices
+const TRANS = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o",
+  п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sch", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya" };
+const techName = (t) => [...t.toLowerCase()].map((c) => TRANS[c] ?? c).join("").replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+const SWITCH_KINDS = [["relay", "Реле"], ["light", "Свет"], ["fan", "Вентилятор"], ["valve", "Клапан / радиатор"], ["vent", "Вентиляция"]];
+const PROP_RU = { state: "включение", temperature: "температура", humidity: "влажность", power: "мощность", energy: "энергия", voltage: "напряжение",
+  current: "ток", contact: "контакт (дверь/окно)", occupancy: "присутствие", presence: "присутствие", illuminance: "освещённость",
+  illuminance_lux: "освещённость", battery: "батарея", water_leak: "протечка", smoke: "дым", co2: "CO₂", pressure: "давление" };
+const propRU = (p) => PROP_RU[p] || (p.startsWith("state_") ? "включение " + p.slice(6) : p);
+const DEFAULT_ON = ["temperature", "humidity", "contact", "occupancy", "presence", "water_leak", "smoke"];
+
+function FreeConfig({ driver, dev, onDone }) {
+  const { plant, toast } = useStore();
+  const locs = plant.floors.flatMap((f) => f.locations.map((l) => ({ ...l, floorName: f.name })));
+  const props = dev.props || [];
+  const raw = /^0x/.test(dev.name);
+  const [title, setTitle] = useState("");
+  const [name, setName] = useState(raw ? "" : dev.name);
+  const [nameTouched, setNameTouched] = useState(!raw);
+  const [loc, setLoc] = useState("");
+  const [seg, setSeg] = useState("");
+  const [zone, setZone] = useState("");
+  const [rows, setRows] = useState(() => Object.fromEntries(props.map((p) =>
+    [p.property, { on: p.kind === "relay" || DEFAULT_ON.includes(p.property), kind: p.kind, label: "" }])));
+  const location = locs.find((l) => l.id === loc);
+  const chosen = props.filter((p) => rows[p.property]?.on);
+  const set = (prop, patch) => setRows({ ...rows, [prop]: { ...rows[prop], ...patch } });
+  const nodeName = (p) => rows[p.property].label.trim() || (chosen.length > 1 ? `${title.trim()} — ${propRU(p.property)}` : title.trim());
+  const save = async () => {
+    const nodes = chosen.map((p) => ({ property: p.property, kind: rows[p.property].kind, name: nodeName(p), segment: seg, zone, unit: p.unit || "" }));
+    try {
+      await api(`/api/zigbee/${encodeURIComponent(driver)}/free`, { method: "POST", body: { ieee: dev.ieee, name, nodes } });
+      toast(`«${title.trim()}»: добавлено в SCADA приборов — ${nodes.length}`);
+      onDone();
+    } catch (e) { toast(e.message, "error"); }
+  };
+  if (!props.length) return <div className="hint" style={{ margin: 0 }}>Устройство ещё опрашивается или не сообщает свойств — дождитесь «готово».</div>;
+  return (
+    <div className="free-cfg">
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <input placeholder="Название, например «Бойлер кухня»" value={title} style={{ flex: 2, minWidth: 200 }}
+          onChange={(e) => { setTitle(e.target.value); if (!nameTouched) setName(techName(e.target.value)); }} />
+        <input placeholder="имя в Zigbee (латиница)" value={name} className="mono" style={{ flex: 1, minWidth: 150 }}
+          title="Техническое имя в Zigbee2MQTT: латиница, цифры, _ и -"
+          onChange={(e) => { setName(e.target.value); setNameTouched(true); }} />
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <select value={loc} onChange={(e) => { setLoc(e.target.value); setSeg(""); }}>
+          <option value="">— локация —</option>
+          {locs.map((l) => <option key={l.id} value={l.id}>{l.floorName} · {l.name}</option>)}
+        </select>
+        <select value={seg} disabled={!location} onChange={(e) => setSeg(e.target.value)}>
+          <option value="">— раздел —</option>
+          {location?.segments.map((x) => <option key={x.full_id} value={x.full_id}>{x.name}</option>)}
+        </select>
+        <input placeholder="зона (необязательно)" value={zone} style={{ width: 170 }} onChange={(e) => setZone(e.target.value)} />
+      </div>
+      <table>
+        <thead><tr><th></th><th>Свойство</th><th>Тип в SCADA</th><th>Название прибора</th></tr></thead>
+        <tbody>
+          {props.map((p) => (
+            <tr key={p.property}>
+              <td><input type="checkbox" checked={rows[p.property].on} onChange={(e) => set(p.property, { on: e.target.checked })} /></td>
+              <td>{propRU(p.property)} <span className="muted mono" style={{ fontSize: 11 }}>{p.property}{p.unit ? `, ${p.unit}` : ""}</span></td>
+              <td>{p.kind === "relay"
+                ? <select value={rows[p.property].kind} onChange={(e) => set(p.property, { kind: e.target.value })}>
+                    {SWITCH_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                  </select>
+                : <span className="muted">датчик</span>}</td>
+              <td><input disabled={!rows[p.property].on} value={rows[p.property].label} style={{ width: "100%" }}
+                placeholder={rows[p.property].on ? nodeName(p) || "название" : ""} onChange={(e) => set(p.property, { label: e.target.value })} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="primary" disabled={!name || !seg || !title.trim() || !chosen.length} onClick={save}>Добавить в SCADA</button>
+        <span className="hint" style={{ margin: 0 }}>Приборы появятся в выбранном разделе; в «Автоматизациях» их можно выбрать в любом сценарии (например «Порог»).</span>
+      </div>
+    </div>
+  );
+}
 
 export function ZigbeeWindow({ driver, onClose }) {
   const { toast } = useStore();
@@ -64,7 +148,7 @@ export function ZigbeeWindow({ driver, onClose }) {
           </div>
           <div className="hint" style={{ marginTop: 0 }}>
             1) «Открыть сопряжение». 2) На устройстве включите режим сопряжения (реле Tuya/Sonoff: удерживайте кнопку ~5 с до частого мигания;
-            автомат: см. инструкцию). 3) Устройство появится ниже — дождитесь «готово» и назначьте ему роль. Сеть закроется сама через 4 мин.
+            автомат: см. инструкцию). 3) Устройство появится ниже — дождитесь «готово» и назначьте ему роль из схемы — или «✎ Свободная конфигурация»: своё название, локация и какие свойства (реле, датчики) добавить в SCADA. Сеть закроется сама через 4 мин.
           </div>
 
           <div>
@@ -76,7 +160,8 @@ export function ZigbeeWindow({ driver, onClose }) {
                 {st.devices.map((x) => {
                   const known = exp.find((e) => e.name === x.name);
                   return (
-                    <tr key={x.ieee}>
+                    <React.Fragment key={x.ieee}>
+                    <tr>
                       <td><b>{x.name}</b>{known && <div className="muted" style={{ fontSize: 12 }}>{known.title}</div>}</td>
                       <td>{x.vendor} {x.model}<div className="muted" style={{ fontSize: 11 }}>{x.description}</div></td>
                       <td className="mono" style={{ fontSize: 12 }}>{x.ieee}</td>
@@ -85,12 +170,15 @@ export function ZigbeeWindow({ driver, onClose }) {
                       <td className="row" style={{ gap: 6 }}>
                         <select value={pick[x.ieee] ?? ""} onChange={(e) => setPick({ ...pick, [x.ieee]: e.target.value })}>
                           <option value="">— выбрать —</option>
+                          <option value={FREE}>✎ Свободная конфигурация</option>
                           {exp.map((e) => <option key={e.name} value={e.name} disabled={byName[e.name] && byName[e.name].ieee !== x.ieee}>
                             {e.title} ({e.name}){byName[e.name] ? (byName[e.name].ieee === x.ieee ? " ✓" : " — занято") : ""}</option>)}
                         </select>
-                        <button disabled={!pick[x.ieee] || pick[x.ieee] === x.name} onClick={() => rename(x.ieee)}>Назначить</button>
+                        {pick[x.ieee] !== FREE && <button disabled={!pick[x.ieee] || pick[x.ieee] === x.name} onClick={() => rename(x.ieee)}>Назначить</button>}
                       </td>
                     </tr>
+                    {pick[x.ieee] === FREE && <tr><td colSpan={5}><FreeConfig driver={driver} dev={x} onDone={() => setPick({ ...pick, [x.ieee]: "" })} /></td></tr>}
+                    </React.Fragment>
                   );
                 })}
               </tbody>

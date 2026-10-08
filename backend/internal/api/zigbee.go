@@ -1,11 +1,14 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"scada/internal/core"
 	"scada/internal/drivers"
 	"scada/internal/store"
 )
@@ -110,6 +113,89 @@ func (a *API) zigbeeRename(w http.ResponseWriter, r *http.Request) {
 	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "warning", Category: "config", Username: actor(r).User, Source: "ui",
 		Message: "Zigbee " + a.Hub.DriverTitle(name) + ": устройство " + req.IEEE + " названо «" + req.Name + "»"})
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// zigbeeFree: «свободная конфигурация» — a device outside the preset schemes: its own Zigbee name,
+// and the chosen properties become SCADA devices (any name, location, section, kind) usable in automations.
+func (a *API) zigbeeFree(w http.ResponseWriter, r *http.Request) {
+	z, name, ok := a.zigbeeOf(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		IEEE  string `json:"ieee"`
+		Name  string `json:"name"` // Zigbee2MQTT friendly name (latin)
+		Nodes []struct {
+			Property string `json:"property"`
+			Name     string `json:"name"`
+			Kind     string `json:"kind"`
+			Segment  string `json:"segment"`
+			Zone     string `json:"zone"`
+			Unit     string `json:"unit"`
+		} `json:"nodes"`
+	}
+	if decode(r, &req) != nil || req.IEEE == "" || strings.TrimSpace(req.Name) == "" {
+		fail(w, 400, "нужны устройство и его имя")
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	var dev *drivers.ZigbeeDevice
+	for _, d := range z.ZigbeeStatus().Devices {
+		if d.IEEE == req.IEEE {
+			dev = &d
+			break
+		}
+	}
+	if dev == nil {
+		fail(w, 404, "устройство не найдено в сети Zigbee")
+		return
+	}
+	props := map[string]drivers.ZigbeeProp{}
+	for _, p := range dev.Props {
+		props[p.Property] = p
+	}
+	kinds := map[string]bool{"light": true, "relay": true, "fan": true, "valve": true, "vent": true, "sensor": true}
+	for _, n := range req.Nodes {
+		p, ok := props[n.Property]
+		switch {
+		case !ok:
+			fail(w, 400, "у устройства нет свойства «"+n.Property+"»")
+			return
+		case strings.TrimSpace(n.Name) == "":
+			fail(w, 400, "укажите название для «"+n.Property+"»")
+			return
+		case !kinds[n.Kind] || (n.Kind != "sensor" && p.Kind != "relay"):
+			fail(w, 400, "«"+n.Property+"» — только датчик (свойство нельзя переключать)")
+			return
+		case a.Hub.P().Segments[n.Segment] == nil:
+			fail(w, 400, "выберите локацию и раздел для «"+n.Name+"»")
+			return
+		}
+	}
+	if dev.Name != req.Name {
+		if err := z.RenameZigbee(req.IEEE, req.Name); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+	}
+	var added []string
+	for _, n := range req.Nodes {
+		unit := n.Unit
+		if unit == "" {
+			unit = props[n.Property].Unit
+		}
+		id, err := a.Devices.Add(r.Context(), actor(r), core.DeviceSpec{Segment: n.Segment, Zone: strings.TrimSpace(n.Zone), Name: strings.TrimSpace(n.Name),
+			Kind: n.Kind, Driver: name, Ref: "z2m:" + req.Name + "/" + n.Property, Unit: unit})
+		if err != nil {
+			fail(w, 400, fmt.Sprintf("«%s»: %v (добавлено раньше: %d)", n.Name, err, len(added)))
+			return
+		}
+		added = append(added, id)
+		time.Sleep(3 * time.Millisecond) // device ids are millisecond-based
+	}
+	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "warning", Category: "config", Username: actor(r).User, Source: "ui",
+		Message: fmt.Sprintf("Zigbee %s: свободная конфигурация — устройство %s «%s», в SCADA добавлено: %d", a.Hub.DriverTitle(name), req.IEEE, req.Name, len(added))})
+	writeJSON(w, 200, map[string]any{"ok": true, "added": added})
 }
 
 // ---------------------------------------------------------------- RS-485 line test

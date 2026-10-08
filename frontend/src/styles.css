@@ -667,3 +667,6 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .rp-lamp.on .rp-cloud-shine { fill: rgba(255,255,255,.45); }
 .rp-lamp.offline .rp-cloud-body { opacity: .5; stroke-dasharray: 8 6; }
 .rp-rail { fill: var(--border2); }
+/* Zigbee «свободная конфигурация» */
+.free-cfg { display: grid; gap: 8px; padding: 10px; border: 1px dashed var(--border); border-radius: 10px; background: var(--bg); }
+.free-cfg table { width: 100%; }
