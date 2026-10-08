@@ -38,7 +38,7 @@ function layoutZones(zones, W, m, preset) {
   const place = (z, x, y, w) => {
     const n = Math.max(1, z.tiles.length);
     const cols = Math.max(1, Math.min(n, Math.floor(inner(w) / m.SX)));
-    const rows = z.tiles.length ? Math.ceil(z.tiles.length / cols) : (z.name ? 1 : 0);
+    const rows = z.tiles.length ? Math.ceil(z.tiles.length / cols) : (z.name || z.empty ? 1 : 0);
     const step = inner(w) / cols;
     const head = headOf(z, w);
     const h = head + rows * m.SY + 8;
@@ -117,6 +117,8 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
     if (n.kind === "sensor" && n.zone && !z.temp && !n.hidden) z.temp = n;
     else z.tiles.push(n);
   }
+  // empty section in edit mode: a drop area, so devices can be dragged into it
+  if (editing && !byZone.size) byZone.set("", { name: "", tiles: [], temp: null, empty: true });
 
   const m = metrics(W || 800, lay.size, lay.preset);
   const { zones, height } = W ? layoutZones([...byZone.values()], W, m, lay.preset) : { zones: [], height: 0 };
@@ -166,6 +168,8 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
                   data-seg={segment.full_id} data-zone={z.name}
                   x={z.x + 1} y={z.y + 1} width={z.w - 2} height={z.h - 2} rx="14" />
                 {z.name && <text className="zone-title" x={z.x + PAD} y={z.y + 27} pointerEvents="none">{z.name}</text>}
+                {z.empty && <text className="zone-title" x={z.x + z.w / 2} y={z.y + z.h / 2 + 5} textAnchor="middle" pointerEvents="none" opacity="0.6">
+                  перетащите сюда прибор из другого раздела</text>}
                 {z.name && !z.temp && !editing && segment.system === "lighting" && z.tiles.filter((n) => n.kind === "light").length > 1 && (() => {
                   // whole zone on/off («Проектировщики: вкл / выкл»), like the group buttons in HA
                   const ids = z.tiles.filter((n) => n.kind === "light" && !modes[n.full_id]).map((n) => n.full_id);
