@@ -146,6 +146,7 @@ func main() {
 
 	apiSrv := &api.API{Hub: hub, Season: season, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
 		WebDir: env.Get("WEB_DIR", "web"), TZ: tz}
+	go apiSrv.RunWidgetLeases(ctx) // widgets that fell silent: their «выкл. при сне» cards are switched off
 	go apiSrv.WarmVoice(ctx) // the Vosk voice loads ~2 min: start right away, not on the first phrase
 	srv := &http.Server{
 		Addr: env.Get("LISTEN", ":8090"),

@@ -57,6 +57,7 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("POST /api/nodes/{id}/command", a.need(auth.User, a.command))
 	priv.HandleFunc("GET /api/widget/tree", a.need(auth.User, a.widgetTree))
 	priv.HandleFunc("POST /api/widget/switch", a.need(auth.User, a.widgetSwitch))
+	priv.HandleFunc("POST /api/widget/heartbeat", a.need(auth.User, a.widgetHeartbeat))
 	priv.HandleFunc("PUT /api/nodes/{id}/mode", a.need(auth.Operator, a.nodeMode))
 	priv.HandleFunc("PUT /api/segments/{id}/mode", a.need(auth.Operator, a.segmentMode))
 	priv.HandleFunc("PUT /api/modes", a.need(auth.Operator, a.groupMode))

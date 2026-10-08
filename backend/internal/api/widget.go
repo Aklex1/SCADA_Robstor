@@ -18,7 +18,7 @@ import (
 func widgetAllowed(r *http.Request) bool {
 	p := r.URL.Path
 	return (r.Method == "GET" && (p == "/api/me" || p == "/api/widget/tree")) ||
-		(r.Method == "POST" && (p == "/api/widget/switch" || (strings.HasPrefix(p, "/api/nodes/") && strings.HasSuffix(p, "/command"))))
+		(r.Method == "POST" && (p == "/api/widget/switch" || p == "/api/widget/heartbeat" || (strings.HasPrefix(p, "/api/nodes/") && strings.HasSuffix(p, "/command"))))
 }
 
 // switchable by the widget: on/off devices and curtains (open/close); command buttons are left out

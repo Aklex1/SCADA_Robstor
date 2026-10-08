@@ -32,6 +32,17 @@ namespace ScadaWidget
         [DataMember(Name = "top")] public double Top = double.NaN;
         [DataMember(Name = "topmost")] public bool Topmost;
         [DataMember(Name = "show_devices")] public bool ShowDevices = true;
+        [DataMember(Name = "instance")] public string Instance;      // this widget for SCADA's «на связи» lease
+        [DataMember(Name = "lease_min")] public int LeaseMin = 3;   // silent so long → SCADA switches «выкл. при сне» cards off
+
+        public string InstanceId
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Instance)) Instance = Guid.NewGuid().ToString("N");
+                return Instance;
+            }
+        }
 
         static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ROBSTOR", "ScadaWidget");
         static string File_ => Path.Combine(Dir, "settings.json");

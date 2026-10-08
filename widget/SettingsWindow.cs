@@ -80,9 +80,13 @@ namespace ScadaWidget
             showDev = Check("Показывать приборы в карточках (нажатие — вкл/выкл)", cfg.ShowDevices);
             topmost = Check("Поверх всех окон", cfg.Topmost);
             autostart = Check("Запускать вместе с Windows", demo ? true : WidgetSettings.Autostart);
+            var leaseHint = new TextBlock { Text = "«выкл. при сне»: виджет выключает отмеченное перед сном, выключением или выходом из Windows. " +
+                "Страховка: если этот ПК не выходит на связь " + cfg.LeaseMin + " мин (уснул без сети, завис), SCADA выключит отмеченное сама. " +
+                "Закрытие виджета через «Выход» ничего не выключает.", Foreground = Ui.Muted, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
             root.Children.Add(showDev);
             root.Children.Add(topmost);
             root.Children.Add(autostart);
+            root.Children.Add(leaseHint);
 
             var save = Ui.Btn("Сохранить", Ui.Text, Ui.Blue, 14);
             save.Margin = new Thickness(0, 14, 0, 0);

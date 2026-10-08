@@ -6,7 +6,7 @@ import (
 )
 
 func TestWidgetAllowed(t *testing.T) {
-	ok := [][2]string{{"GET", "/api/me"}, {"GET", "/api/widget/tree"}, {"POST", "/api/widget/switch"}, {"POST", "/api/nodes/restoran.music.u1/command"}}
+	ok := [][2]string{{"GET", "/api/me"}, {"GET", "/api/widget/tree"}, {"POST", "/api/widget/switch"}, {"POST", "/api/widget/heartbeat"}, {"POST", "/api/nodes/restoran.music.u1/command"}}
 	no := [][2]string{{"GET", "/api/plant"}, {"PUT", "/api/devices/x"}, {"POST", "/api/users"}, {"GET", "/api/journal"}, {"POST", "/api/nodes/x/mode"}, {"GET", "/api/ws"}}
 	for _, c := range ok {
 		if !widgetAllowed(httptest.NewRequest(c[0], c[1], nil)) {

@@ -77,6 +77,22 @@ namespace ScadaWidget
 
     [DataContract] class CommandReq { [DataMember(Name = "action")] public string Action; }
 
+    [DataContract] class LeasePick
+    {
+        [DataMember(Name = "segment")] public string Segment;
+        [DataMember(Name = "zone")] public string Zone;
+        [DataMember(Name = "title")] public string Title;
+    }
+
+    [DataContract] class HeartbeatReq
+    {
+        [DataMember(Name = "id")] public string Id;
+        [DataMember(Name = "pc")] public string Pc;
+        [DataMember(Name = "ttl_min")] public int TtlMin;
+        [DataMember(Name = "bye")] public bool Bye;
+        [DataMember(Name = "picks")] public List<LeasePick> Picks = new List<LeasePick>();
+    }
+
     public class ApiException : Exception
     {
         public int Status;
@@ -140,6 +156,16 @@ namespace ScadaWidget
         public static async Task<SwitchResp> Switch(string server, string token, string segment, string zone, bool on) =>
             Parse<SwitchResp>(await Send(HttpMethod.Post, server, "/api/widget/switch", token,
                 Json(new SwitchReq { Segment = segment, Zone = zone ?? "", On = on })));
+
+        // «на связи»: cards with «выкл. при сне»; SCADA switches them off itself if the reports stop for ttl minutes
+        public static async Task Heartbeat(string server, string token, WidgetSettings cfg, bool bye)
+        {
+            var req = new HeartbeatReq { Id = cfg.InstanceId, Pc = Environment.MachineName, TtlMin = cfg.LeaseMin, Bye = bye };
+            if (!bye)
+                foreach (var p in cfg.Picks)
+                    if (p.OffOnSleep) req.Picks.Add(new LeasePick { Segment = p.Segment, Zone = p.Zone ?? "", Title = p.Title });
+            await Send(HttpMethod.Post, server, "/api/widget/heartbeat", token, Json(req)).ConfigureAwait(false);
+        }
 
         public static async Task Command(string server, string token, string node, string action) =>
             await Send(HttpMethod.Post, server, "/api/nodes/" + Uri.EscapeDataString(node) + "/command", token,

@@ -44,7 +44,7 @@ namespace ScadaWidget
                 void Settings()
                 {
                     var w = new SettingsWindow(cfg, demo);
-                    w.Saved += () => main.ApplySettings();
+                    w.Saved += () => { main.ApplySettings(); Beat(false); };
                     w.ShowDialog();
                 }
                 main.OpenSettings += Settings;
@@ -52,12 +52,30 @@ namespace ScadaWidget
                 menu.Items.Add("Показать виджет", null, (s, e) => { main.Show(); main.Activate(); });
                 menu.Items.Add("Настройки…", null, (s, e) => Settings());
                 menu.Items.Add("-");
-                menu.Items.Add("Выход", null, (s, e) => { try { cfg.Save(); } catch { } tray.Visible = false; app.Shutdown(); });
+                menu.Items.Add("Выход", null, (s, e) =>
+                {
+                    try { cfg.Save(); } catch { }
+                    var tok = cfg.Token; // closed on purpose: SCADA must not switch anything off
+                    if (!demo && tok != null) try { Task.Run(() => Api.Heartbeat(cfg.Server, tok, cfg, true)).Wait(3000); } catch { }
+                    tray.Visible = false;
+                    app.Shutdown();
+                });
                 tray.ContextMenuStrip = menu;
                 tray.DoubleClick += (s, e) => { main.Show(); main.Activate(); };
 
+                // «на связи» for SCADA every minute: if this PC goes silent (sleep without network, freeze, cable),
+                // SCADA switches the «выкл. при сне» cards off by itself after LeaseMin minutes
+                void Beat(bool bye)
+                {
+                    var tok = cfg.Token;
+                    if (demo || tok == null) return;
+                    _ = Task.Run(async () => { try { await Api.Heartbeat(cfg.Server, tok, cfg, bye).ConfigureAwait(false); } catch { } });
+                }
+                var beat = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+                beat.Tick += (s, e) => Beat(false);
+
                 // PC goes to sleep / shuts down / logs off: switch the marked cards off (Windows waits a few seconds for us)
-                void OffOnSleep(string why)
+                void OffOnSleep()
                 {
                     var tok = cfg.Token;
                     if (demo || tok == null) return;
@@ -67,15 +85,22 @@ namespace ScadaWidget
                     {
                         foreach (var p in list)
                             try { await Api.Switch(cfg.Server, tok, p.Segment, p.Zone, false).ConfigureAwait(false); } catch { }
+                        try { await Api.Heartbeat(cfg.Server, tok, cfg, true).ConfigureAwait(false); } catch { } // done — no lease to expire
                     });
                     t.Wait(TimeSpan.FromSeconds(4));
                 }
-                Microsoft.Win32.SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Suspend) OffOnSleep("сон"); };
-                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => OffOnSleep(e.Reason == Microsoft.Win32.SessionEndReasons.SystemShutdown ? "выключение" : "выход");
+                Microsoft.Win32.SystemEvents.PowerModeChanged += (s, e) =>
+                {
+                    if (e.Mode == Microsoft.Win32.PowerModes.Suspend) OffOnSleep();
+                    else if (e.Mode == Microsoft.Win32.PowerModes.Resume) app.Dispatcher.BeginInvoke(new Action(() => Beat(false)));
+                };
+                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => OffOnSleep();
 
                 app.Startup += (s, e) =>
                 {
                     main.Show();
+                    Beat(false);
+                    beat.Start();
                     if (!demo && cfg.Token == null) Settings(); // first start: sign in and choose sections
                 };
                 app.Run();
