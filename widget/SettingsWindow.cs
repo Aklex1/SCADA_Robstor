@@ -23,6 +23,7 @@ namespace ScadaWidget
         readonly StackPanel loginRow;
         List<WLocation> tree = new List<WLocation>();
         readonly Dictionary<string, CheckBox> checks = new Dictionary<string, CheckBox>(); // Pick.Key -> box
+        readonly Dictionary<string, CheckBox> sleeps = new Dictionary<string, CheckBox>(); // Pick.Key -> «выкл. при сне»
         public event Action Saved;
 
         public SettingsWindow(WidgetSettings cfg, bool demo)
@@ -30,7 +31,7 @@ namespace ScadaWidget
             this.cfg = cfg;
             this.demo = demo;
             Title = "Виджет ROBSTOR SCADA — настройки";
-            Width = 440;
+            Width = 480;
             SizeToContent = SizeToContent.Height;
             MaxHeight = SystemParameters.WorkArea.Height - 40;
             ResizeMode = ResizeMode.NoResize;
@@ -151,9 +152,27 @@ namespace ScadaWidget
         {
             picks.Children.Clear();
             checks.Clear();
+            sleeps.Clear();
             var loc = tree.FirstOrDefault(l => l.Id == (string)(locBox.SelectedItem as ComboBoxItem)?.Tag);
             if (loc == null) { picks.Children.Add(Ui.T(Connected ? "Нет доступных разделов" : "Сначала подключитесь", 12, Ui.Muted)); return; }
             var chosen = new HashSet<string>(cfg.Picks.Select(p => p.Key));
+            var asleep = new HashSet<string>(cfg.Picks.Where(p => p.OffOnSleep).Select(p => p.Key));
+            // a card checkbox + «выкл. при сне» on the right (enabled only for a chosen card)
+            void Add(CheckBox main, string key)
+            {
+                var sl = new CheckBox { Content = "выкл. при сне", IsChecked = asleep.Contains(key), Foreground = Ui.Muted, FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center, IsEnabled = main.IsChecked == true,
+                    ToolTip = "Когда этот ПК уходит в сон, выключается или пользователь выходит — виджет выключает всё в этой карточке" };
+                main.Checked += (o, e) => sl.IsEnabled = true;
+                main.Unchecked += (o, e) => { sl.IsEnabled = false; sl.IsChecked = false; };
+                sleeps[key] = sl;
+                var row = new DockPanel { Margin = main.Margin };
+                main.Margin = new Thickness(0);
+                DockPanel.SetDock(sl, Dock.Right);
+                row.Children.Add(sl);
+                row.Children.Add(main);
+                picks.Children.Add(row);
+            }
             foreach (var s in loc.Segments)
             {
                 int on = s.Nodes.Count(n => n.On);
@@ -161,7 +180,7 @@ namespace ScadaWidget
                 whole.FontWeight = FontWeights.SemiBold;
                 whole.Tag = new Pick { Segment = s.Id, Zone = "", Title = s.Name };
                 checks[s.Id + "|"] = whole;
-                picks.Children.Add(whole);
+                Add(whole, s.Id + "|");
                 if (!s.Unlocked) picks.Children.Add(new TextBlock { Text = "   «только наблюдение» — управлять из виджета можно будет после разрешения в SCADA", Foreground = Ui.Yellow, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(22, 0, 0, 2) });
                 foreach (var z in s.Zones)
                 {
@@ -170,7 +189,7 @@ namespace ScadaWidget
                     zc.Margin = new Thickness(24, 2, 0, 2);
                     zc.Tag = new Pick { Segment = s.Id, Zone = z, Title = s.Name + " · " + z };
                     checks[s.Id + "|" + z] = zc;
-                    picks.Children.Add(zc);
+                    Add(zc, s.Id + "|" + z);
                 }
             }
         }
@@ -179,7 +198,12 @@ namespace ScadaWidget
         {
             cfg.Server = server.Text.Trim();
             cfg.Location = (string)(locBox.SelectedItem as ComboBoxItem)?.Tag ?? "";
-            cfg.Picks = checks.Values.Where(c => c.IsChecked == true).Select(c => (Pick)c.Tag).ToList();
+            cfg.Picks = checks.Where(c => c.Value.IsChecked == true).Select(c =>
+            {
+                var p = (Pick)c.Value.Tag;
+                p.OffOnSleep = sleeps.TryGetValue(c.Key, out var sl) && sl.IsChecked == true;
+                return p;
+            }).ToList();
             cfg.ShowDevices = showDev.IsChecked == true;
             cfg.Topmost = topmost.IsChecked == true;
             try

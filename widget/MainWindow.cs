@@ -143,7 +143,12 @@ namespace ScadaWidget
             count.VerticalAlignment = VerticalAlignment.Center;
             DockPanel.SetDock(count, Dock.Right);
             head.Children.Add(count);
-            head.Children.Add(Ui.T(string.IsNullOrEmpty(zone) ? seg.Name : seg.Name + " · " + zone, 14, Ui.Text, FontWeights.SemiBold));
+            var title = new StackPanel { Orientation = Orientation.Horizontal };
+            title.Children.Add(Ui.T(string.IsNullOrEmpty(zone) ? seg.Name : seg.Name + " · " + zone, 14, Ui.Text, FontWeights.SemiBold));
+            if (cfg.Picks.Any(p => p.Segment == seg.Id && (p.Zone ?? "") == (zone ?? "") && p.OffOnSleep))
+                title.Children.Add(new TextBlock { Text = "☾", Foreground = Ui.Muted, FontSize = 13, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = "Выключается, когда ПК уходит в сон или выключается" });
+            head.Children.Add(title);
             box.Children.Add(head);
 
             bool canAny = nodes.Any(n => n.CanSwitch && !n.Auto);

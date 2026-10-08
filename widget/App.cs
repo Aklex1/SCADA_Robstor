@@ -56,6 +56,23 @@ namespace ScadaWidget
                 tray.ContextMenuStrip = menu;
                 tray.DoubleClick += (s, e) => { main.Show(); main.Activate(); };
 
+                // PC goes to sleep / shuts down / logs off: switch the marked cards off (Windows waits a few seconds for us)
+                void OffOnSleep(string why)
+                {
+                    var tok = cfg.Token;
+                    if (demo || tok == null) return;
+                    var list = cfg.Picks.Where(p => p.OffOnSleep).ToList();
+                    if (list.Count == 0) return;
+                    var t = Task.Run(async () =>
+                    {
+                        foreach (var p in list)
+                            try { await Api.Switch(cfg.Server, tok, p.Segment, p.Zone, false).ConfigureAwait(false); } catch { }
+                    });
+                    t.Wait(TimeSpan.FromSeconds(4));
+                }
+                Microsoft.Win32.SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Suspend) OffOnSleep("сон"); };
+                Microsoft.Win32.SystemEvents.SessionEnding += (s, e) => OffOnSleep(e.Reason == Microsoft.Win32.SessionEndReasons.SystemShutdown ? "выключение" : "выход");
+
                 app.Startup += (s, e) =>
                 {
                     main.Show();
@@ -117,7 +134,7 @@ namespace ScadaWidget
         public static WidgetSettings Settings() => new WidgetSettings
         {
             Location = "restoran",
-            Picks = { new Pick { Segment = "restoran.music", Title = "Музыка" }, new Pick { Segment = "restoran.light", Zone = "Зал", Title = "Освещение · Зал" } },
+            Picks = { new Pick { Segment = "restoran.music", Title = "Музыка", OffOnSleep = true }, new Pick { Segment = "restoran.light", Zone = "Зал", Title = "Освещение · Зал" } },
         };
 
         static WNode N(string id, string name, string kind, bool on, string zone = "", bool avail = true, bool auto = false) =>

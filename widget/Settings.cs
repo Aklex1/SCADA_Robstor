@@ -16,6 +16,8 @@ namespace ScadaWidget
         [DataMember(Name = "segment")] public string Segment;
         [DataMember(Name = "zone")] public string Zone = "";
         [DataMember(Name = "title")] public string Title;
+        // switch the whole card off when the PC goes to sleep (or shuts down / logs off)
+        [DataMember(Name = "off_on_sleep")] public bool OffOnSleep;
         public string Key => Segment + "|" + Zone;
     }
 
