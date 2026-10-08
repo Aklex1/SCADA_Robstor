@@ -75,12 +75,13 @@ type z2mExpose struct {
 }
 
 type z2mDevice struct {
-	Name        string `json:"friendly_name"`
-	IEEE        string `json:"ieee_address"`
-	Type        string `json:"type"`
-	Interviewed bool   `json:"interview_completed"`
-	Supported   bool   `json:"supported"`
-	Def         *struct {
+	Name           string `json:"friendly_name"`
+	IEEE           string `json:"ieee_address"`
+	Type           string `json:"type"`
+	Interviewed    bool   `json:"interview_completed"`
+	InterviewState string `json:"interview_state"` // Z2M 2.x: PENDING | IN_PROGRESS | SUCCESSFUL | FAILED
+	Supported      bool   `json:"supported"`
+	Def            *struct {
 		Model       string      `json:"model"`
 		Vendor      string      `json:"vendor"`
 		Description string      `json:"description"`

@@ -166,6 +166,7 @@ export function ZigbeeWindow({ driver, onClose }) {
                       <td>{x.vendor} {x.model}<div className="muted" style={{ fontSize: 11 }}>{x.description}</div></td>
                       <td className="mono" style={{ fontSize: 12 }}>{x.ieee}</td>
                       <td>{x.interviewed ? (x.supported ? <span className="badge unlock">готово</span> : <span className="badge warning">не поддерживается</span>)
+                        : x.interview_failed ? <span className="badge crit" title="Удалите устройство в Zigbee2MQTT (Remove, Force) и сопрягите заново">опрос не удался</span>
                         : <span className="badge lock">опрос…</span>}</td>
                       <td className="row" style={{ gap: 6 }}>
                         <select value={pick[x.ieee] ?? ""} onChange={(e) => setPick({ ...pick, [x.ieee]: e.target.value })}>

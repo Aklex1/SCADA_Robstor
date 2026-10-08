@@ -2,6 +2,7 @@ package drivers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -22,7 +23,8 @@ type ZigbeeDevice struct {
 	Description string       `json:"description"`
 	Interviewed bool         `json:"interviewed"`
 	Supported   bool         `json:"supported"`
-	Props       []ZigbeeProp `json:"props"` // what the device reports / switches («свободная конфигурация»)
+	Failed      bool         `json:"interview_failed,omitempty"` // interview failed: remove and pair again
+	Props       []ZigbeeProp `json:"props"`                      // what the device reports / switches («свободная конфигурация»)
 }
 
 // ZigbeeProp: one property of a device that can become a SCADA node (ref z2m:<name>/<property>).
@@ -88,7 +90,52 @@ type zigbeeTracker struct {
 	coord     string
 	permitEnd time.Time
 	events    []ZigbeeEvent
-	backupCh  chan string // waiting ExportConfig: bridge/response/backup
+	backupCh  chan string                 // waiting ExportConfig: bridge/response/backup
+	waiters   map[string]chan z2mResponse // bridge requests waiting for their response, by transaction
+	txn       int
+}
+
+// z2mResponse: zigbee2mqtt/bridge/response/<request> {"status":"ok"|"error","error":"…","transaction":"…"}
+type z2mResponse struct {
+	Status      string `json:"status"`
+	Error       string `json:"error"`
+	Transaction string `json:"transaction"`
+}
+
+// ErrZ2MNoReply: the broker took the request but Zigbee2MQTT never saw it — typically the MQTT user may not publish there.
+var ErrZ2MNoReply = errors.New("Zigbee2MQTT не ответил на запрос. Скорее всего, у пользователя MQTT этого контроллера нет прав на публикацию " +
+	"в zigbee2mqtt/bridge/request/# (ACL брокера) — брокер молча отбрасывает такие сообщения")
+
+// z2mRequest publishes zigbee2mqtt/bridge/request/<req> and waits for Zigbee2MQTT's response (matched by transaction).
+func (h *Heating) z2mRequest(req string, body map[string]any, timeout time.Duration) error {
+	h.mu.Lock()
+	if h.zb.waiters == nil {
+		h.zb.waiters = map[string]chan z2mResponse{}
+	}
+	h.zb.txn++
+	tx := fmt.Sprintf("scada-%d-%d", time.Now().UnixMilli()%100000, h.zb.txn)
+	ch := make(chan z2mResponse, 1)
+	h.zb.waiters[tx] = ch
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.zb.waiters, tx)
+		h.mu.Unlock()
+	}()
+	body["transaction"] = tx
+	b, _ := json.Marshal(body)
+	if err := h.publish("zigbee2mqtt/bridge/request/"+req, string(b)); err != nil {
+		return err
+	}
+	select {
+	case r := <-ch:
+		if r.Status != "ok" {
+			return fmt.Errorf("Zigbee2MQTT: %s", strings.TrimSpace(r.Error+" ("+r.Status+")"))
+		}
+		return nil
+	case <-time.After(timeout):
+		return ErrZ2MNoReply
+	}
 }
 
 // z2mBridge handles zigbee2mqtt/bridge/* topics (caller holds nothing; takes mu).
@@ -96,6 +143,18 @@ func (h *Heating) z2mBridge(sub, payload string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	z := &h.zb
+	if strings.HasPrefix(sub, "response/") && sub != "response/backup" {
+		var r z2mResponse
+		if json.Unmarshal([]byte(payload), &r) == nil && r.Transaction != "" {
+			if ch := z.waiters[r.Transaction]; ch != nil {
+				select {
+				case ch <- r:
+				default:
+				}
+			}
+		}
+		return
+	}
 	switch sub {
 	case "response/backup":
 		if z.backupCh != nil {
@@ -189,7 +248,8 @@ func (h *Heating) ZigbeeStatus() ZigbeeStatus {
 		if d.Type == "Coordinator" {
 			continue
 		}
-		zd := ZigbeeDevice{IEEE: d.IEEE, Name: d.Name, Type: d.Type, Interviewed: d.Interviewed, Supported: d.Supported}
+		zd := ZigbeeDevice{IEEE: d.IEEE, Name: d.Name, Type: d.Type, Interviewed: d.Interviewed, Supported: d.Supported,
+			Failed: strings.EqualFold(d.InterviewState, "FAILED")}
 		if d.Def != nil {
 			zd.Model, zd.Vendor, zd.Description = d.Def.Model, d.Def.Vendor, d.Def.Description
 			zd.Props = zigbeeProps(d.Def.Exposes)
@@ -204,8 +264,7 @@ func (h *Heating) PermitJoin(seconds int) error {
 	if seconds < 0 || seconds > 254 {
 		return fmt.Errorf("время сопряжения 0…254 с")
 	}
-	b, _ := json.Marshal(map[string]int{"time": seconds})
-	if err := h.publish("zigbee2mqtt/bridge/request/permit_join", string(b)); err != nil {
+	if err := h.z2mRequest("permit_join", map[string]any{"time": seconds}, 6*time.Second); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -238,8 +297,7 @@ func (h *Heating) RenameZigbee(ieee, name string) error {
 	if !found {
 		return fmt.Errorf("устройство %s не найдено в сети", ieee)
 	}
-	b, _ := json.Marshal(map[string]any{"from": ieee, "to": name, "homeassistant_rename": false})
-	return h.publish("zigbee2mqtt/bridge/request/device/rename", string(b))
+	return h.z2mRequest("device/rename", map[string]any{"from": ieee, "to": name, "homeassistant_rename": false}, 6*time.Second)
 }
 
 // ---------------------------------------------------------------- RS-485 line test (Modbus bridge)
