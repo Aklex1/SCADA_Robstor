@@ -42,6 +42,8 @@ type Claims struct {
 	UID  int64  `json:"uid"`
 	Role string `json:"role"`
 	Name string `json:"name"`
+	// Scope "widget": a desktop widget's long-lived token — only the widget API and device commands
+	Scope string `json:"scope,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -86,6 +88,15 @@ func (a *Auth) Issue(uid int64, username, role string) (string, time.Time, error
 	}
 	exp := time.Now().Add(ttl)
 	c := Claims{UID: uid, Role: role, Name: username, RegisteredClaims: jwt.RegisteredClaims{
+		Subject: username, ExpiresAt: jwt.NewNumericDate(exp), IssuedAt: jwt.NewNumericDate(time.Now())}}
+	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(a.secret)
+	return s, exp, err
+}
+
+// IssueWidget: a token for the Windows desktop widget (a year; revoked by the user's password change or deactivation).
+func (a *Auth) IssueWidget(uid int64, username, role string) (string, time.Time, error) {
+	exp := time.Now().Add(365 * 24 * time.Hour)
+	c := Claims{UID: uid, Role: role, Name: username, Scope: "widget", RegisteredClaims: jwt.RegisteredClaims{
 		Subject: username, ExpiresAt: jwt.NewNumericDate(exp), IssuedAt: jwt.NewNumericDate(time.Now())}}
 	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(a.secret)
 	return s, exp, err

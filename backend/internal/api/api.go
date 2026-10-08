@@ -55,6 +55,8 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("GET /api/snapshot", a.snapshot)
 	priv.HandleFunc("GET /api/ws", a.ws)
 	priv.HandleFunc("POST /api/nodes/{id}/command", a.need(auth.User, a.command))
+	priv.HandleFunc("GET /api/widget/tree", a.need(auth.User, a.widgetTree))
+	priv.HandleFunc("POST /api/widget/switch", a.need(auth.User, a.widgetSwitch))
 	priv.HandleFunc("PUT /api/nodes/{id}/mode", a.need(auth.Operator, a.nodeMode))
 	priv.HandleFunc("PUT /api/segments/{id}/mode", a.need(auth.Operator, a.segmentMode))
 	priv.HandleFunc("PUT /api/modes", a.need(auth.Operator, a.groupMode))
@@ -222,7 +224,10 @@ func cmdError(w http.ResponseWriter, err error) {
 // ---------------------------------------------------------------- auth
 
 func (a *API) login(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Username, Password, Pin string }
+	var req struct {
+		Username, Password, Pin string
+		Widget                  bool // desktop widget: long-lived token limited to the widget API
+	}
 	if decode(r, &req) != nil {
 		fail(w, 400, "неверный запрос")
 		return
@@ -282,7 +287,11 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		deny(401, "неверный "+kind, msg)
 		return
 	}
-	tok, exp, err := a.Auth.Issue(u.ID, u.Username, u.Role)
+	issue, what := a.Auth.Issue, "Вход в систему с "
+	if req.Widget {
+		issue, what = a.Auth.IssueWidget, "Подключён виджет рабочего стола с "
+	}
+	tok, exp, err := issue(u.ID, u.Username, u.Role)
 	if err != nil {
 		fail(w, 500, err.Error())
 		return
@@ -291,7 +300,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	invalidateScope(u.ID)
 	rec.OK = true
 	a.Store.LogLogin(ctx, rec)
-	a.Hub.Journal(ctx, store.JournalEntry{Category: "auth", Username: u.Username, Source: "ui", Message: "Вход в систему с " + ip})
+	a.Hub.Journal(ctx, store.JournalEntry{Category: "auth", Username: u.Username, Source: "ui", Message: what + ip})
 	writeJSON(w, 200, map[string]any{"token": tok, "expires": exp, "user": u})
 }
 
@@ -309,6 +318,10 @@ func (a *API) session(next http.Handler) http.Handler {
 		}
 		if u.PwSetAt != nil && c.IssuedAt != nil && c.IssuedAt.Time.Before(u.PwSetAt.Truncate(time.Second)) {
 			fail(w, 401, "сессия завершена: пароль изменён")
+			return
+		}
+		if c.Scope == "widget" && !widgetAllowed(r) {
+			fail(w, 403, "токен виджета: доступно только управление из виджета")
 			return
 		}
 		if u.MustChange && !allowed[r.URL.Path] {

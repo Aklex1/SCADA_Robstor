@@ -568,7 +568,7 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 	if !h.ControlEnabled(n.Segment) && !(a.Source == "interlock" && c.Action == "off") {
 		return ErrLocked
 	}
-	if (a.Source == "ui" || a.Source == "telegram" || a.Source == "voice") && h.IsAuto(nodeID) {
+	if (a.Source == "ui" || a.Source == "telegram" || a.Source == "voice" || a.Source == "widget") && h.IsAuto(nodeID) {
 		return ErrAutoMode
 	}
 	if h.CommandGuard != nil {
@@ -607,7 +607,7 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 	if err != nil {
 		e.Level = "error"
 		e.Message += " — ошибка: " + err.Error()
-	} else if a.Source == "ui" || a.Source == "telegram" || a.Source == "voice" {
+	} else if a.Source == "ui" || a.Source == "telegram" || a.Source == "voice" || a.Source == "widget" {
 		h.mu.Lock()
 		if h.manualAt == nil {
 			h.manualAt = map[string]time.Time{}
