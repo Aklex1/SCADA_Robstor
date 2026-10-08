@@ -27,6 +27,8 @@ type Heating struct {
 	log             *slog.Logger
 
 	mu      sync.Mutex
+	watched []string             // refs SCADA shows (z2m relays without a known state are asked for it)
+	asked   map[string]time.Time // last /get per ref
 	client  mqtt.Client
 	avail   map[string]bool   // ref -> relay availability
 	state   map[string]string // ref -> last relay state
@@ -96,11 +98,58 @@ func NewHeating(url, user, pass string, log *slog.Logger) *Heating {
 // NewJetHubMQTT: same driver for any JetHub broker (Zigbee2MQTT + optional heating bridge).
 func NewJetHubMQTT(name, url, user, pass string, bridge bool, log *slog.Logger) *Heating {
 	return &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
-		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}, tests: map[string]json.RawMessage{}}
+		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}, tests: map[string]json.RawMessage{}, asked: map[string]time.Time{}}
 }
 
-func (h *Heating) Name() string        { return h.name }
-func (h *Heating) Watch(refs []string) {}
+func (h *Heating) Name() string { return h.name }
+func (h *Heating) Watch(refs []string) {
+	h.mu.Lock()
+	h.watched = refs
+	h.mu.Unlock()
+	go h.askMissing()
+}
+
+// askMissing: a Zigbee relay reports its state only on change — one added to SCADA (or after a restart of
+// Zigbee2MQTT) would stay «нет связи» until switched. Ask such relays once: zigbee2mqtt/<dev>/get {"state":""}.
+func (h *Heating) askMissing() {
+	time.Sleep(3 * time.Second) // let the retained / cached messages arrive first
+	h.mu.Lock()
+	ask := map[string]map[string]string{}
+	for _, r := range h.watched {
+		name, ok := strings.CutPrefix(r, "z2m:")
+		i := strings.LastIndex(name, "/")
+		if !ok || i <= 0 {
+			continue
+		}
+		dev, prop := name[:i], name[i+1:]
+		if prop != "state" && !strings.HasPrefix(prop, "state_") {
+			continue // sensors sleep: a /get would not be answered
+		}
+		if raw, has := h.cache["zigbee2mqtt/"+dev]; has && strings.Contains(raw, `"`+prop+`"`) {
+			continue
+		}
+		if time.Since(h.asked[r]) < 10*time.Minute {
+			continue
+		}
+		if ask[dev] == nil {
+			ask[dev] = map[string]string{}
+		}
+		ask[dev][prop] = ""
+	}
+	h.mu.Unlock()
+	for dev, body := range ask {
+		b, _ := json.Marshal(body)
+		if err := h.publish("zigbee2mqtt/"+dev+"/get", string(b)); err != nil {
+			h.log.Debug("z2m get", "device", dev, "err", err)
+			continue // not connected yet: asked again on connect
+		}
+		h.mu.Lock()
+		for prop := range body {
+			h.asked["z2m:"+dev+"/"+prop] = time.Now()
+		}
+		h.mu.Unlock()
+	}
+}
 
 func (h *Heating) Run(ctx context.Context, sink Sink, online func(bool)) {
 	h.mu.Lock()
@@ -121,6 +170,7 @@ func (h *Heating) Run(ctx context.Context, sink Sink, online func(bool)) {
 		c.Subscribe("heating/#", 1, func(_ mqtt.Client, m mqtt.Message) { h.onMessage(m.Topic(), string(m.Payload()), true) })
 		c.Subscribe("zigbee2mqtt/#", 0, func(_ mqtt.Client, m mqtt.Message) { h.onMessage(m.Topic(), string(m.Payload()), true) })
 		c.Subscribe("+/modbus/#", 0, func(_ mqtt.Client, m mqtt.Message) { h.onMessage(m.Topic(), string(m.Payload()), true) })
+		go h.askMissing()
 	})
 	opts.SetConnectionLostHandler(func(_ mqtt.Client, err error) {
 		h.log.Warn("connection lost", "err", err)
