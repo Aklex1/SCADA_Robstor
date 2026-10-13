@@ -182,10 +182,24 @@ func (s *Season) SetBlock(ctx context.Context, a Actor, id string, on bool) erro
 	return nil
 }
 
-// recent: a numeric reading not older than 30 min.
-func recent(st NodeState, ok bool) (float64, bool) {
-	if !ok || !st.Available || st.Num == nil || time.Since(st.Updated) > 30*time.Minute {
+// reading: a numeric value we can trust now. Home Assistant reports a sensor only when its value changes,
+// so a steady supply temperature may be hours old — what matters is that the sensor is available and its
+// controller is online (HA marks a failed Modbus sensor unavailable; a lost controller is seen by the driver).
+func (s *Season) reading(id string) (float64, bool) {
+	st, ok := s.hub.State(id)
+	if !ok || !st.Available || st.Num == nil {
 		return 0, false
+	}
+	driver := ""
+	if n := s.hub.P().Nodes[id]; n != nil {
+		driver = n.Driver
+	} else if id == StreetID && s.hub.P().StreetTemperature != nil {
+		driver = s.hub.P().StreetTemperature.Driver
+	}
+	if driver != "" {
+		if on, _ := s.hub.DriverStatus(); !on[driver] {
+			return 0, false
+		}
 	}
 	return *st.Num, true
 }
@@ -197,10 +211,10 @@ func (s *Season) tick(ctx context.Context) {
 	want, reason := prev.Active, prev.Reason
 	immediate := !s.init
 	var supply, street *float64
-	if v, ok := recent(s.hub.State(p.Source)); ok && p.Source != "" {
+	if v, ok := s.reading(p.Source); ok && p.Source != "" {
 		supply = &v
 	}
-	if v, ok := recent(s.hub.State(StreetID)); ok {
+	if v, ok := s.reading(StreetID); ok {
 		street = &v
 	}
 	switch {
