@@ -67,6 +67,36 @@ function DimmerControls({ st, disabled, onSet }) {
   );
 }
 
+// a dimmer powered through this line («Цилиндры» → «Подсветка колонны»): its controls right in the line's card
+function LinkedDimmer({ id, powered }) {
+  const { nodes, states, modes, control, user, act } = useStore();
+  const n = nodes[id], st = states[id];
+  if (!n) return <div className="hint" style={{ marginTop: 0 }}>Диммер «{id}» не найден в SCADA.</div>;
+  const ok = st?.available && can(user, "user") && canSys(user, n.system) && control[n.segment] && !modes[id];
+  return (
+    <div className="linked-dimmer">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <b>{n.name}</b>
+        <span className="muted">{stateRU(n.kind, st, n)}</span>
+      </div>
+      {!st?.available ? (
+        <div className="hint" style={{ marginTop: 0 }}>{powered
+          ? "Диммер выходит на связь после включения питания — обычно до минуты (Zigbee2MQTT может отметить его не сразу)."
+          : "Включите «питание» (кнопка ВКЛ выше) — диммер питается через эту линию."}</div>
+      ) : (
+        <>
+          <div className="row">
+            <button className={st.value === "on" ? "on" : ""} disabled={!ok} onClick={() => act.command(id, "on")}>ВКЛ</button>
+            <button disabled={!ok} onClick={() => act.command(id, "off")}>ВЫКЛ</button>
+          </div>
+          <DimmerControls st={st} disabled={!ok} onSet={(a, v) => act.command(id, a, v)} />
+          {modes[id] && <div className="hint" style={{ marginTop: 0 }}>Диммер в режиме «Авто» — для ручной регулировки переключите его в «Ручной» (его карточка).</div>}
+        </>
+      )}
+    </div>
+  );
+}
+
 // VFD behind the Modbus bridge: "vfd:<base>/<slave>" -> fault reset node of that bridge
 function vfdOf(node) {
   if (!node.ref?.startsWith("vfd:")) return null;
@@ -144,6 +174,9 @@ function Controls({ node, st, disabled }) {
         <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>■ Стоп</button>
         {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
         {isDimmer(node, st) && <DimmerControls st={st} disabled={disabled} onSet={(a, v) => c(a, v)} />}
+        {(node.dimmers || []).map((d) => <LinkedDimmer key={d} id={`${node.segment}.${d}`} powered={on} />)}
+        {node.kind === "light" && node.ref?.startsWith("light.") && st?.available && !isDimmer(node, st) &&
+          <div className="hint" style={{ marginTop: 0 }}>Home Assistant не сообщает яркость/теплоту этого света (атрибуты: {Object.keys(st.attrs || {}).join(", ") || "нет"}).</div>}
         {node.kind === "light" && node.ref?.startsWith("light.") && !st?.available &&
           <div className="hint" style={{ marginTop: 0 }}>Диммер не отвечает. Если он питается через другую линию (например, «Цилиндры») — сначала включите её.</div>}
       </div>;

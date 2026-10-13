@@ -28,7 +28,7 @@ floors:
               - {id: dekor, name: Декор, kind: light, driver: "ha:restoran", ref: switch.dekor}
               - {id: truby, name: Трубы, kind: light, driver: "ha:restoran", ref: switch.truby}
               - {id: peregovornaia, name: Переговорная, kind: light, driver: "ha:restoran", ref: switch.peregovornaia}
-              - {id: tsilindry, name: Цилиндры, kind: light, driver: "ha:restoran", ref: switch.tsilindry}
+              - {id: tsilindry, name: Цилиндры, kind: light, driver: "ha:restoran", ref: switch.tsilindry, dimmers: [kolonna]}
               # Gledopto WW/CW dimmer (Zigbee2MQTT of the restaurant HA): brightness + white temperature; powered via «Цилиндры»
               - {id: kolonna, name: Подсветка колонны, kind: light, driver: "ha:restoran", ref: light.podsvetka_kolonny}
           - id: curtains

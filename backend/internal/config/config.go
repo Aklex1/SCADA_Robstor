@@ -131,7 +131,9 @@ type Node struct {
 	Alarm   *AlarmSpec        `yaml:"alarm" json:"alarm,omitempty"`
 	Zone    string            `yaml:"zone" json:"zone,omitempty"`
 	Speed   bool              `yaml:"speed" json:"speed,omitempty"` // fan with 0..100 % speed
-	Unit    string            `yaml:"unit" json:"unit,omitempty"`
+	// Dimmers powered through this line (ids in the same section): their brightness / warmth are shown in its card
+	Dimmers []string `yaml:"dimmers" json:"dimmers,omitempty"`
+	Unit    string   `yaml:"unit" json:"unit,omitempty"`
 	// kind "preset": a button that selects Option on the selector Ref (e.g. VFD frequency); Level = 1..4 for the icon
 	Option string `yaml:"option" json:"option,omitempty"`
 	Level  int    `yaml:"level" json:"level,omitempty"`
