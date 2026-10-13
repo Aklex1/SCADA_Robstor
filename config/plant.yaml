@@ -28,7 +28,20 @@ floors:
               - {id: dekor, name: Декор, kind: light, driver: "ha:restoran", ref: switch.dekor}
               - {id: truby, name: Трубы, kind: light, driver: "ha:restoran", ref: switch.truby}
               - {id: peregovornaia, name: Переговорная, kind: light, driver: "ha:restoran", ref: switch.peregovornaia}
-              - {id: tsilindry, name: Цилиндры, kind: light, driver: "ha:restoran", ref: switch.tsilindry, dimmers: [kolonna]}
+              - id: tsilindry
+                name: Цилиндры
+                kind: light
+                driver: "ha:restoran"
+                ref: switch.tsilindry
+                dimmers: [kolonna]
+                # each cylinder: a warm and a cold LED line on two Sonoff relays (Zigbee2MQTT of the restaurant HA)
+                tints:
+                  - {name: "Цилиндр вход · переговорная", warm: cyl_vh_warm, cold: cyl_vh_cold}
+                  - {name: "Цилиндр обеденная зона", warm: cyl_ob_warm, cold: cyl_ob_cold}
+              - {id: cyl_vh_warm, name: "Цилиндр вход · тёплая линия", kind: relay, driver: "ha:restoran", ref: switch.0x1cc089fffee3e4b6, hidden: true}
+              - {id: cyl_vh_cold, name: "Цилиндр вход · холодная линия", kind: relay, driver: "ha:restoran", ref: switch.0x08b95ffffeec8317, hidden: true}
+              - {id: cyl_ob_warm, name: "Цилиндр обед. зона · тёплая линия", kind: relay, driver: "ha:restoran", ref: switch.0x08b95ffffeebec6a, hidden: true}
+              - {id: cyl_ob_cold, name: "Цилиндр обед. зона · холодная линия", kind: relay, driver: "ha:restoran", ref: switch.0x08b95ffffe03d86f, hidden: true}
               # Gledopto WW/CW dimmer (Zigbee2MQTT of the restaurant HA): brightness + white temperature; powered via «Цилиндры»
               - {id: kolonna, name: Подсветка колонны, kind: light, driver: "ha:restoran", ref: light.podsvetka_kolonny}
           - id: curtains

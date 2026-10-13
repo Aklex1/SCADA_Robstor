@@ -67,6 +67,50 @@ function DimmerControls({ st, disabled, onSet }) {
   );
 }
 
+// a lamp mixed from a warm and a cold line (two relays). Its own ВКЛ / ВЫКЛ and warmth:
+// Тёплый (warm line) / Нейтральный (both lines — also the brightest) / Холодный (cold line). The state lives in the relays.
+const TINTS = [["warm", "Тёплый", true, false], ["neutral", "Нейтральный · ярче", true, true], ["cold", "Холодный", false, true]];
+
+function TintControl({ seg, tint, powered }) {
+  const { nodes, states, modes, control, user, act } = useStore();
+  const w = `${seg}.${tint.warm}`, c = `${seg}.${tint.cold}`;
+  const sw = states[w], sc = states[c];
+  if (!nodes[w] || !nodes[c]) return <div className="hint" style={{ marginTop: 0 }}>«{tint.name}»: реле не найдены в SCADA.</div>;
+  const avail = sw?.available && sc?.available;
+  const wOn = sw?.value === "on", cOn = sc?.value === "on";
+  const on = wOn || cOn;
+  const cur = !avail ? null : TINTS.find(([, , a, b]) => a === wOn && b === cOn)?.[0];
+  const ok = avail && can(user, "user") && canSys(user, nodes[w].system) && control[nodes[w].segment] && !modes[w] && !modes[c];
+  const set = async (a, b) => {
+    if (wOn && !a) await act.command(w, "off"); // off first: no moment with the wrong line lit
+    if (cOn && !b) await act.command(c, "off");
+    if (!wOn && a) await act.command(w, "on");
+    if (!cOn && b) await act.command(c, "on");
+  };
+  return (
+    <div className="linked-dimmer">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <b>{tint.name}</b>
+        <span className="muted">{!avail ? "нет связи с реле" : on ? "ВКЛ · " + (TINTS.find((t) => t[0] === cur)?.[1] || "") : "ВЫКЛ"}</span>
+      </div>
+      <div className="row">
+        <button className={on ? "on" : ""} disabled={!ok || on} onClick={() => set(true, true)} title="Включает обе линии (нейтральный, ярче)">ВКЛ</button>
+        <button className={!on && avail ? "danger" : ""} disabled={!ok || !on} onClick={() => set(false, false)}>ВЫКЛ</button>
+      </div>
+      <div style={{ display: "grid", gap: 6 }}>
+        <span className="muted">Теплота света</span>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          {TINTS.map(([k, t, a, b]) => (
+            <button key={k} className={(cur === k ? "primary " : "") + "tint-" + k} disabled={!ok || cur === k} onClick={() => set(a, b)}>{t}</button>
+          ))}
+        </div>
+        <span className="muted" style={{ fontSize: 12 }}>Плавной яркости у цилиндров нет: «Нейтральный» — обе линии сразу, это и самый яркий режим.</span>
+      </div>
+      {!powered && on && <div className="hint" style={{ marginTop: 0 }}>Общее питание «Цилиндры» выключено (кнопка ВКЛ выше).</div>}
+    </div>
+  );
+}
+
 // a dimmer powered through this line («Цилиндры» → «Подсветка колонны»): its controls right in the line's card
 function LinkedDimmer({ id, powered }) {
   const { nodes, states, modes, control, user, act } = useStore();
@@ -191,6 +235,8 @@ function Controls({ node, st, disabled }) {
         </div>
         {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
         {isDimmer(node, st) && <DimmerControls st={st} disabled={disabled} onSet={(a, v) => c(a, v)} />}
+        {(node.tints?.length > 0 || node.dimmers?.length > 0) && <div className="muted" style={{ marginTop: 4 }}>Сверху — общее питание; ниже — каждый светильник отдельно</div>}
+        {(node.tints || []).map((t) => <TintControl key={t.name} seg={node.segment} tint={t} powered={on} />)}
         {(node.dimmers || []).map((d) => <LinkedDimmer key={d} id={`${node.segment}.${d}`} powered={on} />)}
         {node.kind === "light" && node.ref?.startsWith("light.") && st?.available && !isDimmer(node, st) &&
           <div className="hint" style={{ marginTop: 0 }}>Home Assistant не сообщает яркость/теплоту этого света (атрибуты: {Object.keys(st.attrs || {}).join(", ") || "нет"}).</div>}

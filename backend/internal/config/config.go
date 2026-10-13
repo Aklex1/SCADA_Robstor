@@ -133,7 +133,9 @@ type Node struct {
 	Speed   bool              `yaml:"speed" json:"speed,omitempty"` // fan with 0..100 % speed
 	// Dimmers powered through this line (ids in the same section): their brightness / warmth are shown in its card
 	Dimmers []string `yaml:"dimmers" json:"dimmers,omitempty"`
-	Unit    string   `yaml:"unit" json:"unit,omitempty"`
+	// Lamps with a warm and a cold line on two relays (ids in the same section): «Тёплый / Нейтральный / Холодный / Выкл» in this card
+	Tints []Tint `yaml:"tints" json:"tints,omitempty"`
+	Unit  string `yaml:"unit" json:"unit,omitempty"`
 	// kind "preset": a button that selects Option on the selector Ref (e.g. VFD frequency); Level = 1..4 for the icon
 	Option string `yaml:"option" json:"option,omitempty"`
 	Level  int    `yaml:"level" json:"level,omitempty"`
@@ -146,10 +148,17 @@ type Node struct {
 
 	Source    string `yaml:"-" json:"source"` // yaml | user
 	Sort      int    `yaml:"-" json:"sort"`
-	Hidden    bool   `yaml:"-" json:"hidden,omitempty"`
+	Hidden    bool   `yaml:"hidden" json:"hidden,omitempty"` // yaml: service nodes driven from another card (not on the scheme)
 	NoRuntime bool   `yaml:"-" json:"no_runtime,omitempty"`
 	Deleted   bool   `yaml:"-" json:"-"`
 	target    string // segment from override
+}
+
+// Tint: one lamp whose white is mixed from a warm and a cold line.
+type Tint struct {
+	Name string `yaml:"name" json:"name"`
+	Warm string `yaml:"warm" json:"warm"`
+	Cold string `yaml:"cold" json:"cold"`
 }
 
 // ReadOnly: nothing to switch — sensors and "power" monitors (value = the device is powered / on the network).
