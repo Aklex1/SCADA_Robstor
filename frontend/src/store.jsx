@@ -221,6 +221,16 @@ export const SYSTEMS_RU = { lighting: "Освещение", curtains: "Штор�
 
 // control rights by system inside the user's locations (empty list = all systems)
 // lamps that are on and this user may switch off now (manual mode, control unlocked, rights)
+// heating-season cooling ban of an air conditioner: null (no ban), or the footnote for its card
+export const COOL_BAN_MSG = "Установлен запрет охлаждения во время работы отопления. Начало отопительного сезона — на вкладке ИТП";
+export function coolBan(season, id) {
+  if (!(season?.params?.block || []).includes(id)) return null;
+  const supply = season.supply != null ? `, подача ИТП ${Math.round(season.supply)} °C` : "";
+  return season.active
+    ? { active: true, text: `❄✕ Идёт отопление${supply} — охлаждение запрещено` }
+    : { active: false, text: "Запрет охлаждения включится, когда начнётся отопление (признак — вкладка ИТП)" };
+}
+
 // «вкл все / выкл все» of a section: devices the user may switch right now (manual mode, control unlocked, online)
 // that are not yet in the wanted state. Curtains (cover): open / close. Command buttons (action) are left out.
 const ONOFF = ["light", "relay", "fan", "valve", "vent", "climate"];

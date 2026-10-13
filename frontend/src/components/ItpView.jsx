@@ -119,7 +119,7 @@ function Curve({ x, y, offset, tout }) {
 }
 
 export default function ItpView({ segment }) {
-  const { states, user, control, toast } = useStore();
+  const { states, user, control, toast, season } = useStore();
   const [sel, setSel] = useState(null); // circuit whose settings are open
   const [busy, setBusy] = useState(false);
   const [showIO, setShowIO] = useState(false);
@@ -160,6 +160,10 @@ export default function ItpView({ segment }) {
         <span className={"itp-chip " + (genAlarm ? "bad blink" : "ok")}>{genAlarm ? `▲ авария (${activeAlarms.length || 1})` : "✓ аварий нет"}</span>
         <span className="itp-chip">наружный воздух <b>{fmt(v.num("t_out"))}°C</b></span>
         <span className="itp-chip">сезон: <b>{v.word("di") == null ? "—" : v.bit("di", 3) ? "Лето" : "Зима"}</b> <span className="muted">(вход DI4)</span></span>
+        {season && <span className={"itp-chip " + (season.active ? "ok" : "")} title={"Признак SCADA для запрета охлаждения кондиционеров: " + season.reason}>
+          отопление: <b>{season.active ? "идёт" : "нет"}</b>{season.since && !season.since.startsWith("0001") ? <span className="muted"> с {new Date(season.since).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> : null}
+          {season.supply != null && <span className="muted"> · подача {Math.round(season.supply)}°</span>}
+        </span>}
         <span style={{ flex: 1 }} />
         {can(user, "admin") && <button className={"small-btn " + (showSrc ? "primary" : "ghost")} onClick={() => setShowSrc(!showSrc)}>⚙ Источник данных</button>}
         <button className={"small-btn " + (showHelp ? "primary" : "ghost")} onClick={() => setShowHelp(!showHelp)}>❓ Справка</button>

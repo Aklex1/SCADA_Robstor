@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -202,7 +203,22 @@ func NewEngine(h *Hub, log *slog.Logger, loc *time.Location) *Engine {
 		Lat: 53.7156, Lon: 91.4292} // Abakan; override via SITE_LAT / SITE_LON
 }
 
+// wire: hooks of the hub that need the scenarios
+func (e *Engine) Wire() { e.hub.ACSetpoint = e.ACSetpoint }
+
 var ErrAutomation = errors.New("сценарий")
+
+// ACSetpoint: setpoint of the «Кондиционер по датчику» scenario that drives the unit.
+func (e *Engine) ACSetpoint(nodeID string) (float64, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, a := range e.list {
+		if a.Type == "ac" && slices.Contains(a.Outputs["climate"], nodeID) {
+			return num(a.Params, "setpoint", 23), true
+		}
+	}
+	return 0, false
+}
 
 func (e *Engine) load(ctx context.Context) error {
 	rows, err := e.hub.Store.Automations(ctx)
@@ -913,6 +929,14 @@ func (e *Engine) runAC(ctx context.Context, a *Automation) AutoStatus {
 	_, ac, ok := e.canCommand(acID)
 	if !ok {
 		st.Action = "не управляется"
+		// manual mode: still one setpoint — a running unit follows the section's setpoint
+		if s, found := e.hub.State(acID); found && s.Available && s.Value != "off" && e.hub.ControlEnabled(e.hub.P().Nodes[acID].Segment) {
+			if tt, has := s.Attrs["temperature"].(float64); has && tt != sp {
+				if e.hub.Command(ctx, Actor{User: "автоматизация", Role: "operator", Source: "auto"}, acID, drivers.Command{Action: "set_temperature", Value: sp}) == nil {
+					e.log.Info("ac setpoint synced (manual mode)", "node", acID, "sp", sp)
+				}
+			}
+		}
 		return st
 	}
 	for _, id := range a.Outputs["ha_auto"] { // hand over from HA automation
@@ -923,14 +947,13 @@ func (e *Engine) runAC(ctx context.Context, a *Automation) AutoStatus {
 		}
 	}
 	mode := str(pr, "mode", "auto")
-	if e.hub.CoolBlocked != nil && e.hub.CoolBlocked(acID) { // heating season: this unit may only heat
+	if e.hub.CoolBlocked != nil && e.hub.CoolBlocked(acID) { // heating season: this unit may only heat (shown on the card)
 		switch mode {
 		case "cool":
 			mode = "off"
 		case "auto":
 			mode = "heat"
 		}
-		st.Warning = "отопительный сезон — охлаждение заблокировано"
 	}
 	t, fresh := e.input(a, "temp", num(pr, "sensor_timeout", 30))
 	cur, want := ac.Value, ac.Value

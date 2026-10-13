@@ -82,6 +82,9 @@ type Hub struct {
 	// CommandGuard may refuse or rewrite a command (heating-season cooling interlock)
 	CommandGuard func(n *config.Node, c *drivers.Command) error
 	CoolBlocked  func(nodeID string) bool // cooling of the unit is forbidden right now
+	// ACSetpoint: the setpoint shown on the section (scenario «Кондиционер по датчику») — a unit switched on
+	// by a person gets it too, so the unit's own setpoint never drifts away from what people see
+	ACSetpoint func(nodeID string) (float64, bool)
 }
 
 func NewHub(p *config.Plant, st *store.Store, log *slog.Logger) *Hub {
@@ -596,6 +599,18 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	err := d.Command(cctx, t, c)
+	people := a.Source == "ui" || a.Source == "telegram" || a.Source == "voice" || a.Source == "widget"
+	if err == nil && people && n.Kind == "climate" && h.ACSetpoint != nil &&
+		(c.Action == "on" || (c.Action == "set_hvac_mode" && fmt.Sprint(c.Value) != "off")) {
+		if sp, ok := h.ACSetpoint(nodeID); ok {
+			if e := d.Command(cctx, t, drivers.Command{Action: "set_temperature", Value: sp}); e == nil {
+				defer func() {
+					h.journal(ctx, store.JournalEntry{Category: "command", Source: a.Source, Username: a.User, NodeID: nodeID, Location: n.Location,
+						Message: fmt.Sprintf("%s: уставка %g° (как в разделе)", n.Name, sp)})
+				}()
+			}
+		}
+	}
 	cancel()
 
 	data, _ := json.Marshal(c)

@@ -108,6 +108,7 @@ func main() {
 	sched := core.NewScheduler(hub, log, tz)
 	auto := core.NewEngine(hub, log, tz)
 	season := core.NewSeason(hub, log)
+	auto.Wire()
 	ctrls.SetEngine(auto)
 	if lat, lon := env.Get("SITE_LAT", ""), env.Get("SITE_LON", ""); lat != "" && lon != "" { // sunrise/sunset for lighting
 		fmt.Sscan(lat, &auto.Lat)

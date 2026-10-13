@@ -1,7 +1,7 @@
 // Automation scenarios: location cards, generic editor (built from the type catalogue), admin page.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, DAYS, PRESETS } from "../api.js";
-import { can, canSys, useStore } from "../store.jsx";
+import { can, canSys, coolBan, useStore } from "../store.jsx";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 
 const STREET = "_street";
@@ -55,7 +55,8 @@ export function Stepper({ value, onChange, step = 0.5, disabled, unit = "°" }) 
 // ---------------------------------------------------------------- location cards
 
 function Card({ a, td }) {
-  const { user, modes, act, nodes } = useStore();
+  const { user, modes, act, nodes, season } = useStore();
+  const ban = a.type === "ac" ? (a.outputs?.climate || []).map((id) => coolBan(season, id)).find(Boolean) : null;
   const ids = outIds(a).filter((id) => nodes[id] && nodes[id].kind !== "sensor" && nodes[id].kind !== "power");
   const isOp = can(user, "operator") && ids.every((id) => canSys(user, nodes[id].system));
   const modeIds = a.type === "ac" ? (a.outputs.climate || []) : ids;
@@ -100,6 +101,7 @@ function Card({ a, td }) {
         <span className="muted" style={{ textAlign: "right" }}>{a.enabled ? (st.action || "—") : "сценарий выключен"}</span>
       </div>
       {st.warning && <span className="muted" style={{ fontSize: 12 }}>{st.warning}</span>}
+      {ban && <span className={"ac-ban" + (ban.active ? " on" : "")}>{ban.text}</span>}
     </div>
   );
 }

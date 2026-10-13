@@ -22,7 +22,7 @@ import (
 
 const seasonKey = "heating:season"
 
-var ErrCoolBlocked = errors.New("идёт отопительный сезон — охлаждение этого кондиционера заблокировано (настройка в карточке кондиционера)")
+var ErrCoolBlocked = errors.New("Установлен запрет охлаждения во время работы отопления. Начало отопительного сезона — на вкладке ИТП")
 
 // cooling-capable modes: «авто» and «осушение» of the unit can cool too
 var coolModes = []string{"cool", "heat_cool", "auto", "dry"}
