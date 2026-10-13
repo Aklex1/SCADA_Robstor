@@ -173,12 +173,6 @@ function Controls({ node, st, disabled }) {
         <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")}>▶ Пуск</button>
         <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>■ Стоп</button>
         {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
-        {isDimmer(node, st) && <DimmerControls st={st} disabled={disabled} onSet={(a, v) => c(a, v)} />}
-        {(node.dimmers || []).map((d) => <LinkedDimmer key={d} id={`${node.segment}.${d}`} powered={on} />)}
-        {node.kind === "light" && node.ref?.startsWith("light.") && st?.available && !isDimmer(node, st) &&
-          <div className="hint" style={{ marginTop: 0 }}>Home Assistant не сообщает яркость/теплоту этого света (атрибуты: {Object.keys(st.attrs || {}).join(", ") || "нет"}).</div>}
-        {node.kind === "light" && node.ref?.startsWith("light.") && !st?.available &&
-          <div className="hint" style={{ marginTop: 0 }}>Диммер не отвечает. Если он питается через другую линию (например, «Цилиндры») — сначала включите её.</div>}
       </div>;
     case "select": {
       const opts = node.actions ? Object.keys(node.actions) : (st?.attrs?.options || []);
@@ -196,6 +190,12 @@ function Controls({ node, st, disabled }) {
           <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>ВЫКЛ</button>
         </div>
         {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
+        {isDimmer(node, st) && <DimmerControls st={st} disabled={disabled} onSet={(a, v) => c(a, v)} />}
+        {(node.dimmers || []).map((d) => <LinkedDimmer key={d} id={`${node.segment}.${d}`} powered={on} />)}
+        {node.kind === "light" && node.ref?.startsWith("light.") && st?.available && !isDimmer(node, st) &&
+          <div className="hint" style={{ marginTop: 0 }}>Home Assistant не сообщает яркость/теплоту этого света (атрибуты: {Object.keys(st.attrs || {}).join(", ") || "нет"}).</div>}
+        {node.kind === "light" && node.ref?.startsWith("light.") && !st?.available &&
+          <div className="hint" style={{ marginTop: 0 }}>Диммер не отвечает. Если он питается через другую линию (например, «Цилиндры») — сначала включите её.</div>}
         {vfd && <div><VfdResetButton node={vfdResetNode(nodes, vfd.base, vfd.slave)} /></div>}
       </div>;
     }
