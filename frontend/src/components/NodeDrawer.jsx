@@ -31,6 +31,42 @@ function SpeedSlider({ st, disabled, onSet }) {
   );
 }
 
+// dimmer (HA light with brightness / white temperature): brightness 1–100 %, warmth in K (warm ← → cold)
+const isDimmer = (node, st) => node.kind === "light" && node.ref?.startsWith("light.") &&
+  (st?.attrs?.brightness != null || (st?.attrs?.supported_color_modes || []).some((m) => m !== "onoff"));
+
+function DimmerControls({ st, disabled, onSet }) {
+  const a = st?.attrs || {};
+  const bri = a.brightness != null ? Math.max(1, Math.round(a.brightness / 2.55)) : null;
+  const ctOK = (a.supported_color_modes || []).some((m) => m === "color_temp");
+  const kMin = a.min_color_temp_kelvin || 2700, kMax = a.max_color_temp_kelvin || 6500;
+  const [b, setB] = useState(bri ?? 50);
+  const [k, setK] = useState(a.color_temp_kelvin ?? Math.round((kMin + kMax) / 2));
+  useEffect(() => { if (bri != null) setB(bri); }, [bri]);
+  useEffect(() => { if (a.color_temp_kelvin != null) setK(a.color_temp_kelvin); }, [a.color_temp_kelvin]);
+  const word = k < 3300 ? "тёплый" : k < 4800 ? "нейтральный" : "холодный";
+  const clampK = (v) => Math.max(kMin, Math.min(kMax, v));
+  return (
+    <div style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "grid", gap: 6 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}><span className="muted">Яркость</span><b>{b}%</b></div>
+        <input type="range" min="1" max="100" step="1" value={b} disabled={disabled} className="dim-range bri"
+          onChange={(e) => setB(Number(e.target.value))} onPointerUp={() => b !== bri && onSet("set_brightness", b)} onKeyUp={() => b !== bri && onSet("set_brightness", b)} />
+        <div className="row">{[10, 25, 50, 75, 100].map((p) => <button key={p} disabled={disabled} onClick={() => { setB(p); onSet("set_brightness", p); }}>{p}%</button>)}</div>
+      </div>
+      {ctOK && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}><span className="muted">Теплота света</span><b>{word} · {k} K</b></div>
+          <input type="range" min={kMin} max={kMax} step="50" value={k} disabled={disabled} className="dim-range ct"
+            onChange={(e) => setK(Number(e.target.value))} onPointerUp={() => k !== a.color_temp_kelvin && onSet("set_color_temp", k)} onKeyUp={() => k !== a.color_temp_kelvin && onSet("set_color_temp", k)} />
+          <div className="row">{[["Тёплый", 2700], ["Нейтральный", 4000], ["Холодный", 6000]].map(([t, v]) =>
+            <button key={t} disabled={disabled} onClick={() => { setK(clampK(v)); onSet("set_color_temp", clampK(v)); }}>{t}</button>)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // VFD behind the Modbus bridge: "vfd:<base>/<slave>" -> fault reset node of that bridge
 function vfdOf(node) {
   if (!node.ref?.startsWith("vfd:")) return null;
@@ -107,6 +143,9 @@ function Controls({ node, st, disabled }) {
         <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")}>▶ Пуск</button>
         <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")}>■ Стоп</button>
         {node.speed && <SpeedSlider node={node} st={st} disabled={disabled} onSet={(v) => c("set_speed", v)} />}
+        {isDimmer(node, st) && <DimmerControls st={st} disabled={disabled} onSet={(a, v) => c(a, v)} />}
+        {node.kind === "light" && node.ref?.startsWith("light.") && !st?.available &&
+          <div className="hint" style={{ marginTop: 0 }}>Диммер не отвечает. Если он питается через другую линию (например, «Цилиндры») — сначала включите её.</div>}
       </div>;
     case "select": {
       const opts = node.actions ? Object.keys(node.actions) : (st?.attrs?.options || []);

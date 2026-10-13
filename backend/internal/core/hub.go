@@ -644,7 +644,8 @@ func (h *Hub) ManualAt(nodeID string) time.Time {
 func actionRU(a string) string {
 	if s, ok := map[string]string{"on": "включить", "off": "выключить", "toggle": "переключить", "open": "открыть",
 		"close": "закрыть", "stop": "стоп", "up": "вверх", "down": "вниз", "set_temperature": "уставка",
-		"set_hvac_mode": "режим", "set_speed": "скорость", "select": "выбрать"}[a]; ok {
+		"set_hvac_mode": "режим", "set_speed": "скорость", "select": "выбрать", "set_brightness": "яркость, %",
+		"set_color_temp": "теплота, K"}[a]; ok {
 		return s
 	}
 	return a

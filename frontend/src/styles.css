@@ -674,3 +674,6 @@ body:has(.vdock.touch) main { padding-bottom: 96px; }
 .ac-ban { font-size: 12px; color: var(--muted); border-left: 3px solid var(--border2); padding: 2px 0 2px 8px; }
 .ac-ban.on { color: var(--blue); border-left-color: var(--blue); }
 button.banned { opacity: .55; }
+/* dimmer sliders */
+.dim-range { width: 100%; accent-color: var(--yellow); }
+.dim-range.ct { accent-color: var(--text); background: linear-gradient(90deg, #ffb46b, #fff4e5 50%, #cfe3ff); border-radius: 6px; height: 8px; }

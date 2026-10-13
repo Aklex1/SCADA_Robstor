@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -395,7 +396,25 @@ func (h *HomeAssistant) Command(ctx context.Context, t Target, c Command) error 
 		case "set_hvac_mode":
 			service, data["hvac_mode"] = "set_hvac_mode", c.Value
 		}
-	default: // light, relay, fan, valve, vent: switch / light / input_boolean / fan
+	case "light":
+		switch c.Action {
+		case "on", "off":
+			service = "turn_" + c.Action
+		case "toggle":
+			service = "toggle"
+		case "set_brightness", "set_color_temp": // dimmer (HA light): brightness %, white temperature K
+			v, ok := toFloat(c.Value)
+			if !ok || domain != "light" {
+				return fmt.Errorf("%s: нужен диммер (light.*) и значение", c.Action)
+			}
+			service = "turn_on"
+			if c.Action == "set_brightness" {
+				data["brightness_pct"] = int(math.Max(1, math.Min(100, math.Round(v))))
+			} else {
+				data["color_temp_kelvin"] = int(math.Round(v))
+			}
+		}
+	default: // relay, fan, valve, vent: switch / input_boolean / fan
 		switch c.Action {
 		case "on", "off":
 			service = "turn_" + c.Action
@@ -429,7 +448,8 @@ func (s *haState) update() Update {
 		}
 	}
 	for _, k := range []string{"unit_of_measurement", "friendly_name", "temperature", "current_temperature", "options",
-		"hvac_modes", "min_temp", "max_temp", "current_position", "brightness", "hvac_action", "fan_mode"} {
+		"hvac_modes", "min_temp", "max_temp", "current_position", "brightness", "hvac_action", "fan_mode",
+		"color_temp_kelvin", "min_color_temp_kelvin", "max_color_temp_kelvin", "supported_color_modes"} {
 		if v, ok := s.Attributes[k]; ok {
 			u.Attrs[k] = v
 		}

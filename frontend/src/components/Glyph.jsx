@@ -183,6 +183,7 @@ export const stateRU = (kind, st, node) => {
   if (kind === "vent" && (v === "on" || v === "off")) return v === "on" ? "работает" : "стоп";
   if (kind === "select") return node?.unit && !isNaN(parseFloat(v)) ? `${parseFloat(v)} ${node.unit}` : v;
   if (kind === "fan" && node?.speed && st.attrs?.speed != null) return v === "on" ? `ВКЛ ${st.attrs.speed}%` : "ВЫКЛ";
+  if (kind === "light" && v === "on" && st.attrs?.brightness != null) return `ВКЛ ${Math.max(1, Math.round(st.attrs.brightness / 2.55))}%`;
   if (kind === "sensor") {
     if (st.num != null) return `${Number(st.num).toFixed(st.attrs?.unit_of_measurement === "лк" || st.attrs?.unit_of_measurement === "lx" ? 0 : 1)}${st.attrs?.unit_of_measurement ? " " + st.attrs.unit_of_measurement : ""}`.replace(" °C", "°C");
     if (v === "on") return "есть";
