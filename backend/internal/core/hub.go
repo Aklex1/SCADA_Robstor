@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -393,7 +394,9 @@ func (h *Hub) setState(id string, u drivers.Update) {
 	prev := *st
 	changed := st.Value != u.Value || !numEq(st.Num, u.Num) || st.Available != u.Available
 	st.Value, st.Num, st.Available, st.Updated = u.Value, u.Num, u.Available, now
+	attrsChanged := false
 	if u.Attrs != nil {
+		attrsChanged = !reflect.DeepEqual(st.Attrs, u.Attrs)
 		st.Attrs = u.Attrs
 	}
 	// Changed = time of a real transition between known values. The first value after
@@ -407,6 +410,9 @@ func (h *Hub) setState(id string, u drivers.Update) {
 	h.mu.Unlock()
 
 	if !changed {
+		if attrsChanged { // e.g. a dimmer's brightness / white temperature: show it, nothing to log
+			h.Publish(Event{Type: "state", Data: map[string]any{"id": id, "state": snap}})
+		}
 		return
 	}
 	if n := h.P().Nodes[id]; n != nil && isOn(n.Kind, u.Value) && !isOn(n.Kind, prev.Value) && prev.Value != "unknown" {
