@@ -22,6 +22,14 @@ import (
 
 const seasonKey = "heating:season"
 
+// the last decision survives restarts: right after a start the sensors are not in yet
+const seasonStateKey = "heating:season_state"
+
+type seasonSaved struct {
+	Active bool      `json:"active"`
+	Since  time.Time `json:"since"`
+}
+
 var ErrCoolBlocked = errors.New("Установлен запрет охлаждения во время работы отопления. Начало отопительного сезона — на вкладке ИТП")
 
 // cooling-capable modes: «авто» and «осушение» of the unit can cool too
@@ -56,10 +64,11 @@ type Season struct {
 	init     bool
 	pending  time.Time // since when the opposite condition holds
 	lastKick map[string]time.Time
+	started  time.Time
 }
 
 func NewSeason(h *Hub, log *slog.Logger) *Season {
-	s := &Season{hub: h, log: log, lastKick: map[string]time.Time{}}
+	s := &Season{hub: h, log: log, lastKick: map[string]time.Time{}, started: time.Now()}
 	h.CommandGuard = s.guard
 	h.CoolBlocked = s.coolBlocked
 	return s
@@ -96,8 +105,14 @@ func (s *Season) defaults(p SeasonParams) SeasonParams {
 func (s *Season) load(ctx context.Context) {
 	var p SeasonParams
 	_, _ = s.hub.Store.GetSetting(ctx, seasonKey, &p)
+	var saved seasonSaved
+	found, _ := s.hub.Store.GetSetting(ctx, seasonStateKey, &saved)
 	s.mu.Lock()
 	s.p = s.defaults(p)
+	if found {
+		s.st.Active, s.st.Since = saved.Active, saved.Since
+		s.st.Reason = "сохранённое состояние (ждём данные после запуска)"
+	}
 	s.mu.Unlock()
 }
 
@@ -209,7 +224,8 @@ func (s *Season) tick(ctx context.Context) {
 	p := s.p
 	prev := s.st
 	want, reason := prev.Active, prev.Reason
-	immediate := !s.init
+	immediate := !s.init // the first decision from real data applies at once
+	waiting := false     // no data to decide on: keep the state, the first real decision is still to come
 	var supply, street *float64
 	if v, ok := s.reading(p.Source); ok && p.Source != "" {
 		supply = &v
@@ -231,6 +247,9 @@ func (s *Season) tick(ctx context.Context) {
 		default:
 			reason = fmt.Sprintf("подача ИТП %.0f °C — между порогами, без изменений", *supply)
 		}
+	case p.Source != "" && time.Since(s.started) < 2*time.Minute:
+		// just started: the ITP supply has not come in yet — do not decide by the street meanwhile
+		reason, waiting = "запуск: ждём данные ИТП, действует сохранённое состояние", true
 	case street != nil:
 		switch {
 		case *street < p.StreetBelow:
@@ -241,9 +260,12 @@ func (s *Season) tick(ctx context.Context) {
 			reason = fmt.Sprintf("нет данных ИТП; улица %.0f °C — у порога, без изменений", *street)
 		}
 	default:
-		reason = "нет данных ни ИТП, ни уличной температуры — без изменений"
+		reason, waiting = "нет данных ни ИТП, ни уличной температуры — без изменений", true
 	}
 	changed := false
+	if waiting {
+		want = prev.Active
+	}
 	if want == prev.Active {
 		s.pending = time.Time{}
 	} else if immediate {
@@ -260,11 +282,15 @@ func (s *Season) tick(ctx context.Context) {
 	if !s.pending.IsZero() {
 		s.st.Reason += fmt.Sprintf(" (смена через %d мин)", int(p.DelayMin-time.Since(s.pending).Minutes()+0.99))
 	}
-	s.init = true
+	if !waiting {
+		s.init = true
+	}
 	active, block := s.st.Active, slices.Clone(p.Block)
+	since := s.st.Since
 	s.mu.Unlock()
 
 	if changed {
+		_ = s.hub.Store.SetSetting(ctx, seasonStateKey, seasonSaved{Active: want, Since: since}, "system")
 		msg := map[bool]string{true: "Отопительный сезон: отопление идёт — ", false: "Отопительный сезон: отопления нет — "}[want] + reason
 		if len(block) > 0 {
 			msg += map[bool]string{true: "; охлаждение заблокировано у кондиционеров с этой настройкой (" + fmt.Sprint(len(block)) + ")",
