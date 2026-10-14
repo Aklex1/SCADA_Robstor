@@ -136,8 +136,10 @@ type Node struct {
 	// Lamps with a warm and a cold line on two relays (ids in the same section): «Тёплый / Нейтральный / Холодный / Выкл» in this card
 	Tints []Tint `yaml:"tints" json:"tints,omitempty"`
 	// Invert: an on/off signal wired the other way round (e.g. a monitor on the NC contact of the intermediate relay)
-	Invert bool   `yaml:"invert" json:"invert,omitempty"`
-	Unit   string `yaml:"unit" json:"unit,omitempty"`
+	Invert bool `yaml:"invert" json:"invert,omitempty"`
+	// Z2M: Zigbee2MQTT friendly name of a device seen through Home Assistant (to ask it for its state)
+	Z2M  string `yaml:"z2m" json:"z2m,omitempty"`
+	Unit string `yaml:"unit" json:"unit,omitempty"`
 	// kind "preset": a button that selects Option on the selector Ref (e.g. VFD frequency); Level = 1..4 for the icon
 	Option string `yaml:"option" json:"option,omitempty"`
 	Level  int    `yaml:"level" json:"level,omitempty"`

@@ -438,6 +438,9 @@ func (h *Hub) setState(id string, u drivers.Update) {
 	if h.Store != nil {
 		h.Store.LogState(now, id, u.Value, u.Num)
 	}
+	if n := h.P().Nodes[id]; n != nil && len(n.Dimmers) > 0 && u.Value == "on" && prev.Value != "on" {
+		go h.wakeDimmers(id) // the line powering dimmers went on: get them seen at once
+	}
 	h.Publish(Event{Type: "state", Data: map[string]any{"id": id, "state": snap}})
 }
 

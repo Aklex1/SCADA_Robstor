@@ -43,7 +43,7 @@ floors:
               - {id: cyl_ob_warm, name: "Цилиндр обед. зона · тёплая линия", kind: relay, driver: "ha:restoran", ref: switch.0x08b95ffffeebec6a, hidden: true}
               - {id: cyl_ob_cold, name: "Цилиндр обед. зона · холодная линия", kind: relay, driver: "ha:restoran", ref: switch.0x08b95ffffe03d86f, hidden: true}
               # Gledopto WW/CW dimmer (Zigbee2MQTT of the restaurant HA): brightness + white temperature; powered via «Цилиндры»
-              - {id: kolonna, name: Подсветка колонны, kind: light, driver: "ha:restoran", ref: light.podsvetka_kolonny}
+              - {id: kolonna, name: Подсветка колонны, kind: light, driver: "ha:restoran", ref: light.podsvetka_kolonny, z2m: "Подсветка колонны"}
           - id: curtains
             name: Шторы и портьеры
             system: curtains
