@@ -192,6 +192,7 @@ type Engine struct {
 	lastTick   time.Time
 	lightWant  map[int64]bool
 	lastMotion map[int64]time.Time
+	notified   map[int64]time.Time   // tg_notify: last reminder per scenario
 	boosts     map[int64]*boostState // "режим гриля"
 	Lat, Lon   float64
 }
@@ -200,7 +201,8 @@ func NewEngine(h *Hub, log *slog.Logger, loc *time.Location) *Engine {
 	return &Engine{hub: h, log: log.With("module", "automation"), loc: loc,
 		status: map[int64]AutoStatus{}, switched: map[string]time.Time{}, kick: make(chan struct{}, 1),
 		started: time.Now(), lightWant: map[int64]bool{}, lastMotion: map[int64]time.Time{}, boosts: map[int64]*boostState{},
-		Lat: 53.7156, Lon: 91.4292} // Abakan; override via SITE_LAT / SITE_LON
+		notified: map[int64]time.Time{},
+		Lat:      53.7156, Lon: 91.4292} // Abakan; override via SITE_LAT / SITE_LON
 }
 
 // wire: hooks of the hub that need the scenarios
@@ -243,6 +245,7 @@ func (e *Engine) Run(ctx context.Context) {
 	if n, err := e.hub.Store.CountAutomations(ctx); err == nil && n == 0 {
 		e.migrate(ctx)
 	}
+	e.seedKitchenExhaust(ctx)
 	if err := e.load(ctx); err != nil {
 		e.log.Error("load", "err", err)
 	}
@@ -550,6 +553,8 @@ func (e *Engine) tick(ctx context.Context) {
 				st = e.runThreshold(ctx, a)
 			case "vent_schedule":
 				st = e.runVentSchedule(ctx, a)
+			case "tg_notify":
+				st = e.runTgNotify(ctx, a, now)
 			}
 		}
 		st.Warning = strings.TrimPrefix(strings.Join(append([]string{st.Warning}, e.notes(a)...), "; "), "; ")

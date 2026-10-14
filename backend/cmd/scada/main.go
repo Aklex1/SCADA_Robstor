@@ -103,6 +103,7 @@ func main() {
 		log.Info("telegram notifications enabled")
 	}
 	bot := telegram.New(hub, st, log)
+	hub.Telegram = bot.SendText
 	notifiers = append(notifiers, bot)
 	alarms := core.NewAlarms(hub, log, notifiers...)
 	sched := core.NewScheduler(hub, log, tz)
@@ -148,10 +149,10 @@ func main() {
 	apiSrv := &api.API{Hub: hub, Season: season, Alarms: alarms, Scheduler: sched, Auto: auto, Bot: bot, Devices: devs, Ctrls: ctrls, CtrlBackups: ctrlBackups, Auth: au, Store: st, Log: log,
 		WebDir: env.Get("WEB_DIR", "web"), TZ: tz}
 	go apiSrv.RunWidgetLeases(ctx) // widgets that fell silent: their «выкл. при сне» cards are switched off
-	go apiSrv.WarmVoice(ctx) // the Vosk voice loads ~2 min: start right away, not on the first phrase
+	go apiSrv.WarmVoice(ctx)       // the Vosk voice loads ~2 min: start right away, not on the first phrase
 	srv := &http.Server{
-		Addr: env.Get("LISTEN", ":8090"),
-		Handler: apiSrv.Handler(),
+		Addr:              env.Get("LISTEN", ":8090"),
+		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// HTTPS for the LAN (secure context: microphone for the voice assistant). HTTPS_LISTEN=off disables.

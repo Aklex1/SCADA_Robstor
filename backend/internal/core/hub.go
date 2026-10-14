@@ -86,6 +86,8 @@ type Hub struct {
 	// ACSetpoint: the setpoint shown on the section (scenario «Кондиционер по датчику») — a unit switched on
 	// by a person gets it too, so the unit's own setpoint never drifts away from what people see
 	ACSetpoint func(nodeID string) (float64, bool)
+	// Telegram: a message from the bot to a whitelisted chat (scenario «Напоминание в Telegram»)
+	Telegram func(ctx context.Context, chat int64, text string) error
 }
 
 func NewHub(p *config.Plant, st *store.Store, log *slog.Logger) *Hub {
