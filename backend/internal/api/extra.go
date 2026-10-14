@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -240,6 +241,29 @@ func (a *API) kitchenProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------------------------------------------------------------- telegram
+
+// tgTest: a test message to one chat of the whitelist (e.g. a group added to the bot).
+func (a *API) tgTest(w http.ResponseWriter, r *http.Request) {
+	chat, err := strconv.ParseInt(r.PathValue("chat"), 10, 64)
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err != nil || decode(r, &req) != nil {
+		fail(w, 400, "неверный запрос")
+		return
+	}
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		text = "🧪 Тестовое сообщение ROBSTOR SCADA"
+	}
+	if err := a.Bot.SendText(r.Context(), chat, text); err != nil {
+		fail(w, 502, "Telegram: "+err.Error())
+		return
+	}
+	a.Hub.Journal(r.Context(), store.JournalEntry{Category: "config", Username: actor(r).User, Source: "ui",
+		Message: fmt.Sprintf("Telegram: тестовое сообщение в чат %d", chat)})
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
 
 func (a *API) tgGet(w http.ResponseWriter, r *http.Request) {
 	cfg := a.Bot.Config()

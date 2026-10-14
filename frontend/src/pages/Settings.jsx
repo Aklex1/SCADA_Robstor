@@ -338,7 +338,12 @@ export default function SettingsPage() {
                 <td>{u.locations.map((id) => locs.find((l) => l.id === id)?.name || id).join(", ") || <span className="err">не назначены</span>}</td>
                 <td>{u.can_control ? "управление" : "просмотр"}{u.notify ? " · аварии" : ""}</td>
                 <td className="mono">{u.last_seen ? new Date(u.last_seen).toLocaleString("ru-RU") : "—"}</td>
-                <td className="row"><button onClick={() => setForm({ ...u, _edit: true })}>Изменить</button><button className="danger" onClick={() => del(u)}>Удалить</button></td>
+                <td className="row"><button onClick={() => setForm({ ...u, _edit: true })}>Изменить</button>
+                  <button title="Отправить в этот чат тестовое сообщение" onClick={async () => {
+                    const text = prompt("Текст тестового сообщения", "⚠️ <b>Предупреждение (тест):</b> вытяжка кухни не отключена.");
+                    if (text == null) return;
+                    try { await api(`/api/telegram/users/${u.chat_id}/test`, { method: "POST", body: { text } }); toast("Отправлено в " + u.name); } catch (e) { toast(e.message, "error"); }
+                  }}>✉ Тест</button><button className="danger" onClick={() => del(u)}>Удалить</button></td>
               </tr>
             ))}
           </tbody>

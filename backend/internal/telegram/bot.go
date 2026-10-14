@@ -314,6 +314,18 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 	b.send(ctx, token, chat, msgID, sc)
 }
 
+// SendText: a plain message to a chat (admin «Тест» in the settings). The chat must be in the whitelist.
+func (b *Bot) SendText(ctx context.Context, chat int64, text string) error {
+	cfg := b.Config()
+	if !cfg.Enabled || cfg.Token == "" {
+		return fmt.Errorf("бот выключен или не задан токен")
+	}
+	if _, ok, err := b.st.TgUser(ctx, chat); err != nil || !ok {
+		return fmt.Errorf("чат %d не в списке разрешённых", chat)
+	}
+	return b.call(ctx, cfg.Token, "sendMessage", map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML"}, nil)
+}
+
 func (b *Bot) send(ctx context.Context, token string, chat, msgID int64, sc screen) {
 	req := map[string]any{"chat_id": chat, "text": sc.text, "parse_mode": "HTML"}
 	if sc.kb != nil {

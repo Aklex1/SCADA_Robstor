@@ -143,6 +143,7 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("POST /api/telegram/users", a.need(auth.Admin, a.tgSaveUser))
 	priv.HandleFunc("PUT /api/telegram/users/{chat}", a.need(auth.Admin, a.tgSaveUser))
 	priv.HandleFunc("DELETE /api/telegram/users/{chat}", a.need(auth.Admin, a.tgDeleteUser))
+	priv.HandleFunc("POST /api/telegram/users/{chat}/test", a.need(auth.Admin, a.tgTest))
 
 	root := http.NewServeMux()
 	root.Handle("/api/login", pub)
