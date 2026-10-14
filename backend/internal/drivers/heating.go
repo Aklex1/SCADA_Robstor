@@ -26,10 +26,7 @@ type Heating struct {
 	url, user, pass string
 	log             *slog.Logger
 
-	mu sync.Mutex
-	// modbusQ: Modbus bridge messages are handled by one goroutine in arrival order — MQTT handlers run
-	// concurrently, and a VFD state computed earlier must not reach the hub after a newer one
-	modbusQ chan [3]string       // base, rest, payload
+	mu      sync.Mutex
 	watched []string             // refs SCADA shows (z2m relays without a known state are asked for it)
 	asked   map[string]time.Time // last /get per ref
 	client  mqtt.Client
@@ -100,20 +97,8 @@ func NewHeating(url, user, pass string, log *slog.Logger) *Heating {
 
 // NewJetHubMQTT: same driver for any JetHub broker (Zigbee2MQTT + optional heating bridge).
 func NewJetHubMQTT(name, url, user, pass string, bridge bool, log *slog.Logger) *Heating {
-	h := &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
+	return &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
 		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}, tests: map[string]json.RawMessage{}, asked: map[string]time.Time{}}
-	h.modbusQ = make(chan [3]string, 4096)
-	go func() {
-		for m := range h.modbusQ {
-			h.mu.Lock()
-			sink := h.sink
-			h.mu.Unlock()
-			if sink != nil {
-				h.onModbus(m[0], m[1], m[2], sink)
-			}
-		}
-	}()
-	return h
 }
 
 func (h *Heating) Name() string { return h.name }
@@ -229,7 +214,7 @@ func (h *Heating) onMessage(topic, payload string, store bool) {
 		return
 	}
 	if i := strings.Index(topic, "/modbus/"); i > 0 && !strings.HasPrefix(topic, "heating/") {
-		h.modbusQ <- [3]string{topic[:i+len("/modbus")], topic[i+len("/modbus/"):], payload}
+		h.onModbus(topic[:i+len("/modbus")], topic[i+len("/modbus/"):], payload, sink)
 		return
 	}
 	p := strings.Split(strings.TrimPrefix(topic, "heating/"), "/")
