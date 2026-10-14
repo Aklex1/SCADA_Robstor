@@ -98,7 +98,9 @@ floors:
               # power monitors: breaker line -> coil of an EKF RP 25/3 intermediate relay -> its dry contact -> S1/S2 of a
               # permanently powered ZBMINIR2 (L Out unused). The ZBMINIR2 relay state = contact state
               # (external_trigger_mode must be "following(on)"). Read only.
-              - {id: grille_power, name: Питание гриля, kind: power, driver: kitchen_zb, ref: "z2m:grille_power/state"}
+              # 2026-10-14: S1/S2 of grille_power sit on the NC contact of the intermediate relay (signal inverted) —
+              # inverted here until the wire is moved to the NO contact (then remove «invert»)
+              - {id: grille_power, name: Питание гриля, kind: power, driver: kitchen_zb, ref: "z2m:grille_power/state", invert: true}
               - id: morozilka
                 name: Морозильная камера (питание)
                 kind: power

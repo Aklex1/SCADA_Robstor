@@ -379,6 +379,17 @@ func (h *Hub) apply(driver string, u drivers.Update) {
 			h.setState(id, pu)
 			continue
 		}
+		if n := p.Nodes[id]; n != nil && n.Invert {
+			iu := u
+			switch strings.ToLower(u.Value) {
+			case "on":
+				iu.Value = "off"
+			case "off":
+				iu.Value = "on"
+			}
+			h.setState(id, iu)
+			continue
+		}
 		h.setState(id, u)
 	}
 }
