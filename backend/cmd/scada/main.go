@@ -103,7 +103,8 @@ func main() {
 		log.Info("telegram notifications enabled")
 	}
 	bot := telegram.New(hub, st, log)
-	hub.Telegram = bot.SendText
+	hub.Telegram = bot.Notice
+	hub.OnDriver = bot.DriverChanged
 	notifiers = append(notifiers, bot)
 	alarms := core.NewAlarms(hub, log, notifiers...)
 	sched := core.NewScheduler(hub, log, tz)

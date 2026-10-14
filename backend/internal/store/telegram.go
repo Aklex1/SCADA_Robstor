@@ -17,13 +17,14 @@ type TgUser struct {
 	Active     bool       `json:"active"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastSeen   *time.Time `json:"last_seen"`
+	Topic      int64      `json:"topic"` // forum topic of a group for notifications (0 = «Общее»)
 }
 
-const tgCols = `chat_id, name, locations, can_control, notify, active, created_at, last_seen`
+const tgCols = `chat_id, name, locations, can_control, notify, active, created_at, last_seen, topic`
 
 func scanTg(r pgx.CollectableRow) (TgUser, error) {
 	var u TgUser
-	return u, r.Scan(&u.ChatID, &u.Name, &u.Locations, &u.CanControl, &u.Notify, &u.Active, &u.CreatedAt, &u.LastSeen)
+	return u, r.Scan(&u.ChatID, &u.Name, &u.Locations, &u.CanControl, &u.Notify, &u.Active, &u.CreatedAt, &u.LastSeen, &u.Topic)
 }
 
 func (s *Store) TgUsers(ctx context.Context) ([]TgUser, error) {
@@ -51,11 +52,11 @@ func (s *Store) SaveTgUser(ctx context.Context, u TgUser) (TgUser, error) {
 	if u.Locations == nil {
 		u.Locations = []string{}
 	}
-	rows, err := s.DB.Query(ctx, `INSERT INTO tg_users (chat_id, name, locations, can_control, notify, active)
-		VALUES ($1,$2,$3,$4,$5,$6)
+	rows, err := s.DB.Query(ctx, `INSERT INTO tg_users (chat_id, name, locations, can_control, notify, active, topic)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
 		ON CONFLICT (chat_id) DO UPDATE SET name=EXCLUDED.name, locations=EXCLUDED.locations,
-		  can_control=EXCLUDED.can_control, notify=EXCLUDED.notify, active=EXCLUDED.active
-		RETURNING `+tgCols, u.ChatID, u.Name, u.Locations, u.CanControl, u.Notify, u.Active)
+		  can_control=EXCLUDED.can_control, notify=EXCLUDED.notify, active=EXCLUDED.active, topic=EXCLUDED.topic
+		RETURNING `+tgCols, u.ChatID, u.Name, u.Locations, u.CanControl, u.Notify, u.Active, u.Topic)
 	if err != nil {
 		return TgUser{}, err
 	}

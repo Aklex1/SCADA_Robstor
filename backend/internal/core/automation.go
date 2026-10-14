@@ -246,6 +246,7 @@ func (e *Engine) Run(ctx context.Context) {
 		e.migrate(ctx)
 	}
 	e.seedKitchenExhaust(ctx)
+	e.seedKitchenTopics(ctx)
 	if err := e.load(ctx); err != nil {
 		e.log.Error("load", "err", err)
 	}

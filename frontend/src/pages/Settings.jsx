@@ -4,7 +4,7 @@ import { api } from "../api.js";
 import { useStore } from "../store.jsx";
 import { ruVoices, speak } from "../components/Voice.jsx";
 
-const empty = { chat_id: "", name: "", locations: [], can_control: true, notify: true, active: true };
+const empty = { chat_id: "", name: "", locations: [], can_control: true, notify: true, active: true, topic: 0 };
 
 function SecurityCard() {
   const { toast, dispatch } = useStore();
@@ -244,6 +244,7 @@ export default function SettingsPage() {
   const [form, setForm] = useState(null);
   const [contact, setContact] = useState(null);
   const [proxy, setProxy] = useState(null); // bot proxy being edited
+  const [drvChat, setDrvChat] = useState(null); // controller alerts chat being edited
   const locs = plant.floors.flatMap((f) => f.locations.map((l) => ({ ...l, floorName: f.name })));
   const load = () => api("/api/telegram").then(setD).catch((e) => toast(e.message, "error"));
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
@@ -306,6 +307,11 @@ export default function SettingsPage() {
           <input value={proxy ?? (d.proxy || "")} placeholder="не нужен" onChange={(e) => setProxy(e.target.value)} style={{ width: 240 }} />
           <button disabled={proxy === null} onClick={() => { saveBot({ proxy }); setProxy(null); }}>Сохранить</button>
         </div>
+        <div className="row">
+          <span className="muted" title="Нет связи с контроллером дольше минуты → сообщение; восстановление → сообщение с длительностью перерыва">Связь с контроллерами → чат</span>
+          <input value={drvChat ?? (d.driver_chat || "")} placeholder="ChatID или ChatID:тема" onChange={(e) => setDrvChat(e.target.value)} style={{ width: 240 }} />
+          <button disabled={drvChat === null} onClick={() => { saveBot({ driver_chat: drvChat }); setDrvChat(null); }}>Сохранить</button>
+        </div>
         <div className="hint" style={{ marginTop: 0 }}>
           Незнакомому пользователю на /start бот отвечает: «Ваш ChatID: … Напишите администратору для добавления нового пользователя: {d.admin_contact || "@Alex_mlr_dev"}».<br />
           Создайте бота у @BotFather и вставьте токен. Пользователь пишет боту /start — бот ответит его chat id; добавьте его ниже и назначьте локации.
@@ -324,6 +330,8 @@ export default function SettingsPage() {
               <input placeholder="chat id" value={form.chat_id} disabled={form._edit} onChange={(e) => setForm({ ...form, chat_id: e.target.value.trim() })} style={{ width: 160 }} />
               <input placeholder="Имя (для журнала)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.can_control} onChange={(e) => setForm({ ...form, can_control: e.target.checked })} />управление</label>
+              <label className="row" style={{ gap: 6 }} title="Группа с темами: номер темы для аварий и напоминаний (из ссылки t.me/c/…/<тема>); 0 — «Общее»">тема
+                <input type="number" min="0" value={form.topic || 0} onChange={(e) => setForm({ ...form, topic: Number(e.target.value) || 0 })} style={{ width: 70 }} /></label>
               <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.notify} onChange={(e) => setForm({ ...form, notify: e.target.checked })} />аварии</label>
               <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />активен</label>
             </div>
@@ -342,7 +350,7 @@ export default function SettingsPage() {
                 <td className="mono">{u.chat_id}</td>
                 <td>{u.name}</td>
                 <td>{u.locations.map((id) => locs.find((l) => l.id === id)?.name || id).join(", ") || <span className="err">не назначены</span>}</td>
-                <td>{u.can_control ? "управление" : "просмотр"}{u.notify ? " · аварии" : ""}</td>
+                <td>{u.can_control ? "управление" : "просмотр"}{u.notify ? " · аварии" : ""}{u.topic ? ` · тема ${u.topic}` : ""}</td>
                 <td className="mono">{u.last_seen ? new Date(u.last_seen).toLocaleString("ru-RU") : "—"}</td>
                 <td className="row"><button onClick={() => setForm({ ...u, _edit: true })}>Изменить</button>
                   <button title="Отправить в этот чат тестовое сообщение" onClick={async () => {

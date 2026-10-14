@@ -87,7 +87,9 @@ type Hub struct {
 	// by a person gets it too, so the unit's own setpoint never drifts away from what people see
 	ACSetpoint func(nodeID string) (float64, bool)
 	// Telegram: a message from the bot to a whitelisted chat (scenario «Напоминание в Telegram»)
-	Telegram func(ctx context.Context, chat int64, text string) error
+	Telegram func(ctx context.Context, chat, topic int64, text, offNode string) error
+	// OnDriver: a controller connection went up / down (title for people; lostAt = when it went down)
+	OnDriver func(name, title string, online bool, lostAt time.Time)
 }
 
 func NewHub(p *config.Plant, st *store.Store, log *slog.Logger) *Hub {
@@ -499,6 +501,13 @@ func (h *Hub) setDriverOnline(name string, on bool) {
 	}
 	h.log.Info("driver", "name", name, "online", on)
 	h.Publish(Event{Type: "driver", Data: map[string]any{"name": name, "online": on}})
+	if h.OnDriver != nil && (!on || !was.IsZero()) { // the first connect after a start is not news
+		lost := was
+		if !on {
+			lost = time.Now()
+		}
+		go h.OnDriver(name, h.DriverTitle(name), on, lost)
+	}
 	// every break of a controller connection goes to the journal (short reboots never become alarms);
 	// used by the voice «Сводка 24 часа»
 	if on && !was.IsZero() {

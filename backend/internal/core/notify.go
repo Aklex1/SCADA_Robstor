@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,7 +17,8 @@ import (
 func init() {
 	Types = append(Types, TypeDef{Type: "tg_notify", Title: "Напоминание в Telegram (прибор включён)",
 		Description: "Пока прибор включён в окне работы сценария (например с 20:00 до 08:00), бот пишет в выбранные чаты каждые N минут. " +
-			"Чаты — ChatID через запятую (группа: отрицательное число; чат должен быть в списке бота). В тексте: {name} — прибор, {time} — время, {for} — сколько включён.",
+			"Чаты — ChatID через запятую (группа: отрицательное число; тема группы — «ChatID:номер темы»; чат должен быть в списке бота). " +
+			"Если у чата есть право управления, под сообщением кнопка «⏻ Выключить» (сработает в ручном режиме прибора). В тексте: {name} — прибор, {time} — время, {for} — сколько включён.",
 		Inputs:  []RoleDef{{Role: "device", Title: "Прибор", Kinds: []string{"light", "relay", "fan", "valve", "vent", "climate", "power"}}},
 		Outputs: []RoleDef{},
 		Params: []ParamDef{
@@ -65,11 +67,21 @@ func (e *Engine) runTgNotify(ctx context.Context, a *Automation, now time.Time) 
 		st.Action = "включён · следующее напоминание в " + last.Add(every).In(e.loc).Format("15:04")
 		return st
 	}
-	var chats []int64
+	type dest struct{ chat, topic int64 }
+	var chats []dest
 	for _, c := range strings.FieldsFunc(str(a.Params, "chats", ""), func(r rune) bool { return r == ',' || r == ';' || r == ' ' }) {
-		if v, err := strconv.ParseInt(c, 10, 64); err == nil {
-			chats = append(chats, v)
+		ch, tp, _ := strings.Cut(c, ":")
+		v, err := strconv.ParseInt(ch, 10, 64)
+		if err != nil {
+			continue
 		}
+		t := int64(-1) // the chat's own topic
+		if tp != "" {
+			if x, err := strconv.ParseInt(tp, 10, 64); err == nil {
+				t = x
+			}
+		}
+		chats = append(chats, dest{v, t})
 	}
 	if len(chats) == 0 || e.hub.Telegram == nil {
 		st.Warning = "не заданы чаты Telegram"
@@ -83,7 +95,7 @@ func (e *Engine) runTgNotify(ctx context.Context, a *Automation, now time.Time) 
 		Replace(str(a.Params, "message", "⚠️ {name} всё ещё включена ({time})."))
 	sent, failed := 0, ""
 	for _, c := range chats {
-		if err := e.hub.Telegram(ctx, c, text); err != nil {
+		if err := e.hub.Telegram(ctx, c.chat, c.topic, text, id); err != nil {
 			failed = err.Error()
 			continue
 		}
@@ -99,6 +111,38 @@ func (e *Engine) runTgNotify(ctx context.Context, a *Automation, now time.Time) 
 	}
 	st.Action = fmt.Sprintf("включён · напоминание отправлено в %s (чатов: %d)", now.In(e.loc).Format("15:04"), sent)
 	return st
+}
+
+// seedKitchenTopics: 2026-10-14 — everything about the kitchen to the topic 37 of the group, with the right
+// to switch from the bot (the «⏻ Выключить» button of the exhaust reminder; manual mode only), kitchen alarms there too.
+func (e *Engine) seedKitchenTopics(ctx context.Context) {
+	const key = "seed:2026-10-14:kitchen-topic-37"
+	const chat = -1003815487269
+	var done bool
+	if found, _ := e.hub.Store.GetSetting(ctx, key, &done); found {
+		return
+	}
+	if u, ok, err := e.hub.Store.TgUser(ctx, chat); err == nil && ok {
+		u.Topic, u.CanControl, u.Notify = 37, true, true
+		if _, err := e.hub.Store.SaveTgUser(ctx, u); err != nil {
+			e.log.Error("seed kitchen topic", "err", err)
+			return
+		}
+	}
+	rows, _ := e.hub.Store.Automations(ctx)
+	for _, r := range rows {
+		var a Automation
+		if json.Unmarshal(r.Spec, &a) != nil || a.Type != "tg_notify" || a.Inputs["device"] != "kitchen.vent.outlet" {
+			continue
+		}
+		if a.Params == nil {
+			a.Params = map[string]any{}
+		}
+		a.Params["chats"] = "-1003815487269:37"
+		_ = e.hub.Store.UpdateAutomation(ctx, r.ID, a, "system")
+	}
+	_ = e.hub.Store.SetSetting(ctx, key, true, "system")
+	e.log.Info("seeded: kitchen → topic 37")
 }
 
 // seedKitchenExhaust: 2026-10-14 request — kitchen exhaust on after 20:00 → the group «Холодильник на кухне» every 30 min.

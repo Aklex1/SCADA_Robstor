@@ -31,15 +31,18 @@ type Config struct {
 	AdminContact      string `json:"admin_contact"` // shown to chats that are not whitelisted
 	// Proxy for the bot only (http://host:port): when the server itself can't reach api.telegram.org
 	Proxy string `json:"proxy"`
+	// controller connection lost / restored → this chat («ChatID» or «ChatID:тема», e.g. -1003815487269:33)
+	DriverChat string `json:"driver_chat"`
 }
 
 const defaultAdminContact = "@Alex_mlr_dev"
 
 type Bot struct {
-	hub *core.Hub
-	st  *store.Store
-	log *slog.Logger
-	cl  *http.Client
+	driverDown map[string]bool // controllers whose loss was reported (guarded by mu)
+	hub        *core.Hub
+	st         *store.Store
+	log        *slog.Logger
+	cl         *http.Client
 
 	mu       sync.Mutex
 	cfg      Config
@@ -96,6 +99,15 @@ func (b *Bot) Run(ctx context.Context) {
 	if ok, _ := b.st.GetSetting(ctx, "telegram", &c); ok {
 		if c.NotifyMinSeverity == "" {
 			c.NotifyMinSeverity = "major"
+		}
+		// 2026-10-14: controller connection alerts → the topic 33 of the group «Холодильник на кухне» (once; editable in the settings)
+		var seeded bool
+		if found, _ := b.st.GetSetting(ctx, "seed:2026-10-14:driver-chat", &seeded); !found {
+			if c.DriverChat == "" {
+				c.DriverChat = "-1003815487269:33"
+				_ = b.st.SetSetting(ctx, "telegram", c, "system")
+			}
+			_ = b.st.SetSetting(ctx, "seed:2026-10-14:driver-chat", true, "system")
 		}
 		b.mu.Lock()
 		b.cfg = c
@@ -166,6 +178,7 @@ type update struct {
 	UpdateID int64 `json:"update_id"`
 	Message  *struct {
 		MessageID int64 `json:"message_id"`
+		Thread    int64 `json:"message_thread_id"`
 		Chat      struct {
 			ID int64 `json:"id"`
 		} `json:"chat"`
@@ -229,8 +242,9 @@ type btn struct {
 }
 
 type screen struct {
-	text string
-	kb   [][]btn
+	text   string
+	kb     [][]btn
+	thread int64 // forum topic of a new message (0 = «Общее»)
 }
 
 var sysTitle = map[string]string{"lighting": "💡 Освещение", "heating": "🔥 Отопление", "curtains": "🪟 Шторы",
@@ -314,6 +328,9 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 		sc = b.root(user)
 		msgID = 0
 	}
+	if u.Message != nil { // a command typed in a forum topic: answer there
+		sc.thread = u.Message.Thread
+	}
 	if cbID != "" {
 		req := map[string]any{"callback_query_id": cbID}
 		if alert != "" {
@@ -324,8 +341,45 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 	b.send(ctx, token, chat, msgID, sc)
 }
 
-// SendText: a plain message to a chat (admin «Тест» in the settings). The chat must be in the whitelist.
+// SendText: a plain message to a chat (admin «Тест» in the settings) — into the chat's own topic.
 func (b *Bot) SendText(ctx context.Context, chat int64, text string) error {
+	topic := int64(0)
+	if u, ok, _ := b.st.TgUser(ctx, chat); ok {
+		topic = u.Topic
+	}
+	return b.SendTopic(ctx, chat, topic, text)
+}
+
+// Notice: a scenario message (topic < 0 = the chat's own topic); offNode != "" adds «⏻ Выключить …» —
+// pressed in the chat, it switches the device off by the chat's rights (manual mode, «Управление» of the chat).
+func (b *Bot) Notice(ctx context.Context, chat, topic int64, text, offNode string) error {
+	cfg := b.Config()
+	if !cfg.Enabled || cfg.Token == "" {
+		return fmt.Errorf("бот выключен или не задан токен")
+	}
+	u, ok, err := b.st.TgUser(ctx, chat)
+	if err != nil || !ok {
+		return fmt.Errorf("чат %d не в списке разрешённых", chat)
+	}
+	if topic < 0 {
+		topic = u.Topic
+	}
+	sc := screen{text: text, thread: topic}
+	if n := b.hub.P().Nodes[offNode]; n != nil && u.CanControl {
+		sc.kb = [][]btn{{{Text: "⏻ Выключить: " + n.Name, Data: "c:" + nodeKey(n.FullID) + ":off"}}}
+	}
+	req := map[string]any{"chat_id": chat, "text": sc.text, "parse_mode": "HTML"}
+	if topic > 0 {
+		req["message_thread_id"] = topic
+	}
+	if sc.kb != nil {
+		req["reply_markup"] = map[string]any{"inline_keyboard": sc.kb}
+	}
+	return b.call(ctx, cfg.Token, "sendMessage", req, nil)
+}
+
+// SendTopic: to a topic of a forum group (topic 0 = «Общее»).
+func (b *Bot) SendTopic(ctx context.Context, chat, topic int64, text string) error {
 	cfg := b.Config()
 	if !cfg.Enabled || cfg.Token == "" {
 		return fmt.Errorf("бот выключен или не задан токен")
@@ -333,11 +387,84 @@ func (b *Bot) SendText(ctx context.Context, chat int64, text string) error {
 	if _, ok, err := b.st.TgUser(ctx, chat); err != nil || !ok {
 		return fmt.Errorf("чат %d не в списке разрешённых", chat)
 	}
-	return b.call(ctx, cfg.Token, "sendMessage", map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML"}, nil)
+	req := map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML"}
+	if topic > 0 {
+		req["message_thread_id"] = topic
+	}
+	return b.call(ctx, cfg.Token, "sendMessage", req, nil)
+}
+
+// ParseChat: «-1003815487269» or «-1003815487269:33» (chat and forum topic).
+func ParseChat(s string) (chat, topic int64, err error) {
+	s = strings.TrimSpace(s)
+	c, t, _ := strings.Cut(s, ":")
+	if chat, err = strconv.ParseInt(strings.TrimSpace(c), 10, 64); err != nil {
+		return 0, 0, fmt.Errorf("чат: число, для темы — «ChatID:номер темы»")
+	}
+	if t != "" {
+		if topic, err = strconv.ParseInt(strings.TrimSpace(t), 10, 64); err != nil || topic < 0 {
+			return 0, 0, fmt.Errorf("номер темы — число")
+		}
+	}
+	return chat, topic, nil
+}
+
+// DriverChanged: controller connection lost (reported if still down after a minute) / restored (if the loss was reported).
+func (b *Bot) DriverChanged(name, title string, online bool, lostAt time.Time) {
+	spec := strings.TrimSpace(b.Config().DriverChat)
+	if spec == "" {
+		return
+	}
+	chat, topic, err := ParseChat(spec)
+	if err != nil {
+		return
+	}
+	ctx := context.Background()
+	b.mu.Lock()
+	if b.driverDown == nil {
+		b.driverDown = map[string]bool{}
+	}
+	b.mu.Unlock()
+	if !online {
+		time.Sleep(time.Minute)
+		if on, _ := b.hub.DriverStatus(); on[name] {
+			return // a short break: not news
+		}
+		b.mu.Lock()
+		b.driverDown[name] = true
+		b.mu.Unlock()
+		msg := fmt.Sprintf("🔴 <b>Нет связи с контроллером</b> «%s» (с %s)", esc(title), lostAt.Format("15:04"))
+		if err := b.SendTopic(ctx, chat, topic, msg); err != nil {
+			b.log.Warn("driver alert", "err", err)
+		}
+		return
+	}
+	b.mu.Lock()
+	reported := b.driverDown[name]
+	delete(b.driverDown, name)
+	b.mu.Unlock()
+	if !reported {
+		return
+	}
+	gap := time.Since(lostAt).Round(time.Minute)
+	msg := fmt.Sprintf("🟢 Связь с контроллером «%s» восстановлена (перерыв %s, с %s)", esc(title), ruDur(gap), lostAt.Format("15:04"))
+	if err := b.SendTopic(ctx, chat, topic, msg); err != nil {
+		b.log.Warn("driver alert", "err", err)
+	}
+}
+
+func ruDur(d time.Duration) string {
+	if d < time.Hour {
+		return fmt.Sprintf("%d мин", max(1, int(d.Minutes())))
+	}
+	return fmt.Sprintf("%d ч %d мин", int(d.Hours()), int(d.Minutes())%60)
 }
 
 func (b *Bot) send(ctx context.Context, token string, chat, msgID int64, sc screen) {
 	req := map[string]any{"chat_id": chat, "text": sc.text, "parse_mode": "HTML"}
+	if sc.thread > 0 && msgID == 0 {
+		req["message_thread_id"] = sc.thread
+	}
 	if sc.kb != nil {
 		req["reply_markup"] = map[string]any{"inline_keyboard": sc.kb}
 	}
@@ -621,7 +748,7 @@ func (b *Bot) Notify(ctx context.Context, a store.Alarm, cleared bool) {
 		if !u.Active || !u.Notify || (a.Location != "" && !b.allowed(u, a.Location)) {
 			continue
 		}
-		b.send(ctx, cfg.Token, u.ChatID, 0, screen{text: text, kb: [][]btn{{{Text: "⚠ Аварии", Data: "A"}}}})
+		b.send(ctx, cfg.Token, u.ChatID, 0, screen{text: text, kb: [][]btn{{{Text: "⚠ Аварии", Data: "A"}}}, thread: u.Topic})
 	}
 }
 

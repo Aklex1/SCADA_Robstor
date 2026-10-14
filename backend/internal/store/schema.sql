@@ -178,3 +178,4 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_by TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE tg_users ADD COLUMN IF NOT EXISTS topic BIGINT NOT NULL DEFAULT 0; -- forum topic of a group (0 = «Общее»)
