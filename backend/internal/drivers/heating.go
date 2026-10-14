@@ -27,22 +27,22 @@ type Heating struct {
 	log             *slog.Logger
 
 	mu sync.Mutex
-	// modbusMu: one bridge message at a time from computing the VFD state to handing it to the hub —
-	// MQTT handlers run concurrently, and an update computed earlier must not overwrite a newer one
-	modbusMu sync.Mutex
-	watched  []string             // refs SCADA shows (z2m relays without a known state are asked for it)
-	asked    map[string]time.Time // last /get per ref
-	client   mqtt.Client
-	avail    map[string]bool   // ref -> relay availability
-	state    map[string]string // ref -> last relay state
-	cache    map[string]string // topic -> last payload (for Resync / Browse)
-	sink     Sink
-	online   func(bool)
-	devices  []z2mDevice
-	vfds     map[string]*vfdState       // "<base>/<slave>" -> last registers
-	bridges  map[string]bool            // "<base>" -> modbus bridge online
-	zb       zigbeeTracker              // Zigbee2MQTT bridge state / pairing (service window)
-	tests    map[string]json.RawMessage // "<base>" -> last RS-485 line test result
+	// modbusQ: Modbus bridge messages are handled by one goroutine in arrival order — MQTT handlers run
+	// concurrently, and a VFD state computed earlier must not reach the hub after a newer one
+	modbusQ chan [3]string       // base, rest, payload
+	watched []string             // refs SCADA shows (z2m relays without a known state are asked for it)
+	asked   map[string]time.Time // last /get per ref
+	client  mqtt.Client
+	avail   map[string]bool   // ref -> relay availability
+	state   map[string]string // ref -> last relay state
+	cache   map[string]string // topic -> last payload (for Resync / Browse)
+	sink    Sink
+	online  func(bool)
+	devices []z2mDevice
+	vfds    map[string]*vfdState       // "<base>/<slave>" -> last registers
+	bridges map[string]bool            // "<base>" -> modbus bridge online
+	zb      zigbeeTracker              // Zigbee2MQTT bridge state / pairing (service window)
+	tests   map[string]json.RawMessage // "<base>" -> last RS-485 line test result
 }
 
 // VEDA VF-51 over Modbus RTU (manual ch.8, table 8-7.2):
@@ -100,8 +100,20 @@ func NewHeating(url, user, pass string, log *slog.Logger) *Heating {
 
 // NewJetHubMQTT: same driver for any JetHub broker (Zigbee2MQTT + optional heating bridge).
 func NewJetHubMQTT(name, url, user, pass string, bridge bool, log *slog.Logger) *Heating {
-	return &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
+	h := &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
 		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}, tests: map[string]json.RawMessage{}, asked: map[string]time.Time{}}
+	h.modbusQ = make(chan [3]string, 4096)
+	go func() {
+		for m := range h.modbusQ {
+			h.mu.Lock()
+			sink := h.sink
+			h.mu.Unlock()
+			if sink != nil {
+				h.onModbus(m[0], m[1], m[2], sink)
+			}
+		}
+	}()
+	return h
 }
 
 func (h *Heating) Name() string { return h.name }
@@ -217,7 +229,7 @@ func (h *Heating) onMessage(topic, payload string, store bool) {
 		return
 	}
 	if i := strings.Index(topic, "/modbus/"); i > 0 && !strings.HasPrefix(topic, "heating/") {
-		h.onModbus(topic[:i+len("/modbus")], topic[i+len("/modbus/"):], payload, sink)
+		h.modbusQ <- [3]string{topic[:i+len("/modbus")], topic[i+len("/modbus/"):], payload}
 		return
 	}
 	p := strings.Split(strings.TrimPrefix(topic, "heating/"), "/")
@@ -309,8 +321,6 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 
 // onModbus: <base>/bridge/state, <base>/<slave>/online, <base>/<slave>/<reg> from modbus_mqtt_bridge.py.
 func (h *Heating) onModbus(base, rest, payload string, sink Sink) {
-	h.modbusMu.Lock()
-	defer h.modbusMu.Unlock()
 	p := strings.Split(rest, "/")
 	h.mu.Lock()
 	var changed []string
@@ -469,8 +479,6 @@ func (h *Heating) vfdStartWatch(base, slave string, set func(string, int, int) e
 		}
 	}
 	h.log.Error("vfd still not running after 2 fault resets", "vfd", key)
-	h.modbusMu.Lock()
-	defer h.modbusMu.Unlock()
 	h.mu.Lock()
 	if v := h.vfds[key]; v != nil {
 		v.startFailed = true
