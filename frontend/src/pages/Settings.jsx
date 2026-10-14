@@ -243,6 +243,7 @@ export default function SettingsPage() {
   const [token, setToken] = useState("");
   const [form, setForm] = useState(null);
   const [contact, setContact] = useState(null);
+  const [proxy, setProxy] = useState(null); // bot proxy being edited
   const locs = plant.floors.flatMap((f) => f.locations.map((l) => ({ ...l, floorName: f.name })));
   const load = () => api("/api/telegram").then(setD).catch((e) => toast(e.message, "error"));
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
@@ -299,6 +300,11 @@ export default function SettingsPage() {
           <span className="muted">Контакт администратора для новых пользователей</span>
           <input value={contact ?? (d.admin_contact || "@Alex_mlr_dev")} onChange={(e) => setContact(e.target.value)} style={{ width: 200 }} />
           <button disabled={contact === null} onClick={() => { saveBot({ admin_contact: contact }); setContact(null); }}>Сохранить</button>
+        </div>
+        <div className="row">
+          <span className="muted" title="Если сервер SCADA не видит api.telegram.org — бот ходит через этот прокси (только бот)">Прокси для Telegram</span>
+          <input value={proxy ?? (d.proxy || "")} placeholder="не нужен" onChange={(e) => setProxy(e.target.value)} style={{ width: 240 }} />
+          <button disabled={proxy === null} onClick={() => { saveBot({ proxy }); setProxy(null); }}>Сохранить</button>
         </div>
         <div className="hint" style={{ marginTop: 0 }}>
           Незнакомому пользователю на /start бот отвечает: «Ваш ChatID: … Напишите администратору для добавления нового пользователя: {d.admin_contact || "@Alex_mlr_dev"}».<br />

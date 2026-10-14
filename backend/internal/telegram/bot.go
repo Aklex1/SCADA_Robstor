@@ -12,6 +12,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ type Config struct {
 	Token             string `json:"token"`
 	NotifyMinSeverity string `json:"notify_min_severity"`
 	AdminContact      string `json:"admin_contact"` // shown to chats that are not whitelisted
+	// Proxy for the bot only (http://host:port): when the server itself can't reach api.telegram.org
+	Proxy string `json:"proxy"`
 }
 
 const defaultAdminContact = "@Alex_mlr_dev"
@@ -53,6 +56,13 @@ func New(hub *core.Hub, st *store.Store, log *slog.Logger) *Bot {
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	b := &Bot{hub: hub, st: st, log: log.With("module", "telegram"), cl: &http.Client{Timeout: 70 * time.Second, Transport: tr},
 		restart: make(chan struct{}, 1), cfg: Config{NotifyMinSeverity: "major"}}
+	// the bot's own proxy from the settings wins; otherwise HTTPS_PROXY of the environment
+	tr.Proxy = func(r *http.Request) (*url.URL, error) {
+		if p := strings.TrimSpace(b.Config().Proxy); p != "" {
+			return url.Parse(p)
+		}
+		return http.ProxyFromEnvironment(r)
+	}
 	return b
 }
 
@@ -131,8 +141,8 @@ func (b *Bot) call(ctx context.Context, token, method string, req any, out any) 
 	r, _ := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+token+"/"+method, bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	resp, err := b.cl.Do(r)
-	if err != nil {
-		return err
+	if err != nil { // the URL carries the token: never let it into logs and the UI
+		return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), token, "<token>"))
 	}
 	defer resp.Body.Close()
 	var env struct {

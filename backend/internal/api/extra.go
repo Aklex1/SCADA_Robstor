@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -277,7 +278,7 @@ func (a *API) tgGet(w http.ResponseWriter, r *http.Request) {
 		masked = cfg.Token[:min(6, len(cfg.Token))] + "…" + cfg.Token[max(0, len(cfg.Token)-4):]
 	}
 	writeJSON(w, 200, map[string]any{"enabled": cfg.Enabled, "token_masked": masked, "has_token": cfg.Token != "",
-		"notify_min_severity": cfg.NotifyMinSeverity, "admin_contact": cfg.AdminContact, "status": a.Bot.Status(), "users": users})
+		"notify_min_severity": cfg.NotifyMinSeverity, "admin_contact": cfg.AdminContact, "proxy": cfg.Proxy, "status": a.Bot.Status(), "users": users})
 }
 
 func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
@@ -286,6 +287,7 @@ func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
 		Token             *string `json:"token"` // nil or "" = keep current
 		NotifyMinSeverity string  `json:"notify_min_severity"`
 		AdminContact      *string `json:"admin_contact"`
+		Proxy             *string `json:"proxy"`
 	}
 	if decode(r, &req) != nil {
 		fail(w, 400, "неверный запрос")
@@ -301,6 +303,14 @@ func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AdminContact != nil {
 		cfg.AdminContact = strings.TrimSpace(*req.AdminContact)
+	}
+	if req.Proxy != nil {
+		p := strings.TrimSpace(*req.Proxy)
+		if u, err := url.Parse(p); p != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") || u.Host == "") {
+			fail(w, 400, "прокси: адрес вида http://192.168.126.242:3129")
+			return
+		}
+		cfg.Proxy = p
 	}
 	if err := a.Bot.SetConfig(r.Context(), cfg, actor(r).User); err != nil {
 		fail(w, 400, err.Error())
