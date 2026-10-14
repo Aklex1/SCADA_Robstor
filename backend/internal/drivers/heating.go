@@ -26,20 +26,23 @@ type Heating struct {
 	url, user, pass string
 	log             *slog.Logger
 
-	mu      sync.Mutex
-	watched []string             // refs SCADA shows (z2m relays without a known state are asked for it)
-	asked   map[string]time.Time // last /get per ref
-	client  mqtt.Client
-	avail   map[string]bool   // ref -> relay availability
-	state   map[string]string // ref -> last relay state
-	cache   map[string]string // topic -> last payload (for Resync / Browse)
-	sink    Sink
-	online  func(bool)
-	devices []z2mDevice
-	vfds    map[string]*vfdState       // "<base>/<slave>" -> last registers
-	bridges map[string]bool            // "<base>" -> modbus bridge online
-	zb      zigbeeTracker              // Zigbee2MQTT bridge state / pairing (service window)
-	tests   map[string]json.RawMessage // "<base>" -> last RS-485 line test result
+	mu sync.Mutex
+	// modbusMu: one bridge message at a time from computing the VFD state to handing it to the hub —
+	// MQTT handlers run concurrently, and an update computed earlier must not overwrite a newer one
+	modbusMu sync.Mutex
+	watched  []string             // refs SCADA shows (z2m relays without a known state are asked for it)
+	asked    map[string]time.Time // last /get per ref
+	client   mqtt.Client
+	avail    map[string]bool   // ref -> relay availability
+	state    map[string]string // ref -> last relay state
+	cache    map[string]string // topic -> last payload (for Resync / Browse)
+	sink     Sink
+	online   func(bool)
+	devices  []z2mDevice
+	vfds     map[string]*vfdState       // "<base>/<slave>" -> last registers
+	bridges  map[string]bool            // "<base>" -> modbus bridge online
+	zb       zigbeeTracker              // Zigbee2MQTT bridge state / pairing (service window)
+	tests    map[string]json.RawMessage // "<base>" -> last RS-485 line test result
 }
 
 // VEDA VF-51 over Modbus RTU (manual ch.8, table 8-7.2):
@@ -306,6 +309,8 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 
 // onModbus: <base>/bridge/state, <base>/<slave>/online, <base>/<slave>/<reg> from modbus_mqtt_bridge.py.
 func (h *Heating) onModbus(base, rest, payload string, sink Sink) {
+	h.modbusMu.Lock()
+	defer h.modbusMu.Unlock()
 	p := strings.Split(rest, "/")
 	h.mu.Lock()
 	var changed []string
@@ -464,6 +469,8 @@ func (h *Heating) vfdStartWatch(base, slave string, set func(string, int, int) e
 		}
 	}
 	h.log.Error("vfd still not running after 2 fault resets", "vfd", key)
+	h.modbusMu.Lock()
+	defer h.modbusMu.Unlock()
 	h.mu.Lock()
 	if v := h.vfds[key]; v != nil {
 		v.startFailed = true
