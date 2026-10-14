@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,13 +19,15 @@ type TgUser struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	LastSeen   *time.Time `json:"last_seen"`
 	Topic      int64      `json:"topic"` // forum topic of a group for notifications (0 = «Общее»)
+	// group chat: only these Telegram users (username without @, or numeric user id) may switch; empty = everyone
+	Controllers []string `json:"controllers"`
 }
 
-const tgCols = `chat_id, name, locations, can_control, notify, active, created_at, last_seen, topic`
+const tgCols = `chat_id, name, locations, can_control, notify, active, created_at, last_seen, topic, controllers`
 
 func scanTg(r pgx.CollectableRow) (TgUser, error) {
 	var u TgUser
-	return u, r.Scan(&u.ChatID, &u.Name, &u.Locations, &u.CanControl, &u.Notify, &u.Active, &u.CreatedAt, &u.LastSeen, &u.Topic)
+	return u, r.Scan(&u.ChatID, &u.Name, &u.Locations, &u.CanControl, &u.Notify, &u.Active, &u.CreatedAt, &u.LastSeen, &u.Topic, &u.Controllers)
 }
 
 func (s *Store) TgUsers(ctx context.Context) ([]TgUser, error) {
@@ -52,11 +55,18 @@ func (s *Store) SaveTgUser(ctx context.Context, u TgUser) (TgUser, error) {
 	if u.Locations == nil {
 		u.Locations = []string{}
 	}
-	rows, err := s.DB.Query(ctx, `INSERT INTO tg_users (chat_id, name, locations, can_control, notify, active, topic)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)
+	if u.Controllers == nil {
+		u.Controllers = []string{}
+	}
+	for i, c := range u.Controllers {
+		u.Controllers[i] = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(c), "@"))
+	}
+	rows, err := s.DB.Query(ctx, `INSERT INTO tg_users (chat_id, name, locations, can_control, notify, active, topic, controllers)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 		ON CONFLICT (chat_id) DO UPDATE SET name=EXCLUDED.name, locations=EXCLUDED.locations,
-		  can_control=EXCLUDED.can_control, notify=EXCLUDED.notify, active=EXCLUDED.active, topic=EXCLUDED.topic
-		RETURNING `+tgCols, u.ChatID, u.Name, u.Locations, u.CanControl, u.Notify, u.Active, u.Topic)
+		  can_control=EXCLUDED.can_control, notify=EXCLUDED.notify, active=EXCLUDED.active, topic=EXCLUDED.topic,
+		  controllers=EXCLUDED.controllers
+		RETURNING `+tgCols, u.ChatID, u.Name, u.Locations, u.CanControl, u.Notify, u.Active, u.Topic, u.Controllers)
 	if err != nil {
 		return TgUser{}, err
 	}

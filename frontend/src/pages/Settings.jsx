@@ -4,7 +4,7 @@ import { api } from "../api.js";
 import { useStore } from "../store.jsx";
 import { ruVoices, speak } from "../components/Voice.jsx";
 
-const empty = { chat_id: "", name: "", locations: [], can_control: true, notify: true, active: true, topic: 0 };
+const empty = { chat_id: "", name: "", locations: [], can_control: true, notify: true, active: true, topic: 0, controllers: [] };
 
 function SecurityCard() {
   const { toast, dispatch } = useStore();
@@ -335,6 +335,9 @@ export default function SettingsPage() {
               <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.can_control} onChange={(e) => setForm({ ...form, can_control: e.target.checked })} />управление</label>
               <label className="row" style={{ gap: 6 }} title="Группа с темами: номер темы для аварий и напоминаний (из ссылки t.me/c/…/<тема>); 0 — «Общее»">тема
                 <input type="number" min="0" value={form.topic || 0} onChange={(e) => setForm({ ...form, topic: Number(e.target.value) || 0 })} style={{ width: 70 }} /></label>
+              <label className="row" style={{ gap: 6 }} title="Для группы: кто из участников может управлять через бота (@username через запятую). Пусто — все участники.">управляют
+                <input value={(form.controllers || []).map((c) => "@" + c).join(", ")} placeholder="все участники"
+                  onChange={(e) => setForm({ ...form, controllers: e.target.value.split(/[,\s]+/).map((x) => x.replace(/^@/, "").trim()).filter(Boolean) })} style={{ width: 200 }} /></label>
               <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.notify} onChange={(e) => setForm({ ...form, notify: e.target.checked })} />аварии</label>
               <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />активен</label>
             </div>
@@ -353,7 +356,7 @@ export default function SettingsPage() {
                 <td className="mono">{u.chat_id}</td>
                 <td>{u.name}</td>
                 <td>{u.locations.map((id) => locs.find((l) => l.id === id)?.name || id).join(", ") || <span className="err">не назначены</span>}</td>
-                <td>{u.can_control ? "управление" : "просмотр"}{u.notify ? " · аварии" : ""}{u.topic ? ` · тема ${u.topic}` : ""}</td>
+                <td>{u.can_control ? "управление" : "просмотр"}{u.notify ? " · аварии" : ""}{u.topic ? ` · тема ${u.topic}` : ""}{u.controllers?.length ? ` · управляют: ${u.controllers.map((c) => "@" + c).join(", ")}` : ""}</td>
                 <td className="mono">{u.last_seen ? new Date(u.last_seen).toLocaleString("ru-RU") : "—"}</td>
                 <td className="row"><button onClick={() => setForm({ ...u, _edit: true })}>Изменить</button>
                   <button title="Отправить в этот чат тестовое сообщение" onClick={async () => {

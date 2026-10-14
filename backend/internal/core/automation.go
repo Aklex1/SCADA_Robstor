@@ -247,6 +247,7 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 	e.seedKitchenExhaust(ctx)
 	e.seedKitchenTopics(ctx)
+	e.seedKitchenControllers(ctx)
 	if err := e.load(ctx); err != nil {
 		e.log.Error("load", "err", err)
 	}

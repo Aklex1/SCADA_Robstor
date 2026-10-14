@@ -113,6 +113,23 @@ func (e *Engine) runTgNotify(ctx context.Context, a *Automation, now time.Time) 
 	return st
 }
 
+// seedKitchenControllers: 2026-10-14 — in the kitchen group only @Alex_mlr_dev and @Paveval may switch through the bot.
+func (e *Engine) seedKitchenControllers(ctx context.Context) {
+	const key = "seed:2026-10-14:kitchen-controllers"
+	var done bool
+	if found, _ := e.hub.Store.GetSetting(ctx, key, &done); found {
+		return
+	}
+	if u, ok, err := e.hub.Store.TgUser(ctx, -1003815487269); err == nil && ok {
+		u.Controllers = []string{"alex_mlr_dev", "paveval"}
+		if _, err := e.hub.Store.SaveTgUser(ctx, u); err != nil {
+			e.log.Error("seed kitchen controllers", "err", err)
+			return
+		}
+	}
+	_ = e.hub.Store.SetSetting(ctx, key, true, "system")
+}
+
 // seedKitchenTopics: 2026-10-14 — everything about the kitchen to the topic 37 of the group, with the right
 // to switch from the bot (the «⏻ Выключить» button of the exhaust reminder; manual mode only), kitchen alarms there too.
 func (e *Engine) seedKitchenTopics(ctx context.Context) {

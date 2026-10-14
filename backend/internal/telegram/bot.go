@@ -174,6 +174,29 @@ func (b *Bot) call(ctx context.Context, token, method string, req any, out any) 
 	return nil
 }
 
+type tgFrom struct {
+	ID        int64  `json:"id"`
+	FirstName string `json:"first_name"`
+	Username  string `json:"username"`
+}
+
+// mayControl: a group chat may name the people allowed to switch (Controllers); a private chat is the person itself.
+func mayControl(u store.TgUser, from tgFrom) bool {
+	if !u.CanControl {
+		return false
+	}
+	if len(u.Controllers) == 0 {
+		return true
+	}
+	name, id := strings.ToLower(from.Username), strconv.FormatInt(from.ID, 10)
+	for _, c := range u.Controllers {
+		if (name != "" && c == name) || c == id {
+			return true
+		}
+	}
+	return false
+}
+
 type update struct {
 	UpdateID int64 `json:"update_id"`
 	Message  *struct {
@@ -182,15 +205,13 @@ type update struct {
 		Chat      struct {
 			ID int64 `json:"id"`
 		} `json:"chat"`
-		From struct {
-			FirstName string `json:"first_name"`
-			Username  string `json:"username"`
-		} `json:"from"`
+		From tgFrom `json:"from"`
 		Text string `json:"text"`
 	} `json:"message"`
 	Callback *struct {
 		ID      string `json:"id"`
 		Data    string `json:"data"`
+		From    tgFrom `json:"from"`
 		Message struct {
 			MessageID int64 `json:"message_id"`
 			Chat      struct {
@@ -261,6 +282,12 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 	} else {
 		return
 	}
+	var from tgFrom
+	if u.Message != nil {
+		from = u.Message.From
+	} else {
+		from = u.Callback.From
+	}
 	user, ok, err := b.st.TgUser(ctx, chat)
 	if err != nil {
 		b.log.Error("tg user", "err", err)
@@ -318,7 +345,15 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 				val = p[3]
 			}
 		}
-		res := b.command(ctx, user, idx, p[2], val)
+		res := ""
+		if !mayControl(user, from) {
+			res = "Управлять из этой группы могут только: @" + strings.Join(user.Controllers, ", @")
+			if len(user.Controllers) == 0 {
+				res = "Нет прав на управление"
+			}
+		} else {
+			res = b.command(ctx, user, idx, p[2], val)
+		}
 		if res != "" {
 			alert = res
 		}

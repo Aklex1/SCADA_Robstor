@@ -179,3 +179,4 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE tg_users ADD COLUMN IF NOT EXISTS topic BIGINT NOT NULL DEFAULT 0; -- forum topic of a group (0 = «Общее»)
+ALTER TABLE tg_users ADD COLUMN IF NOT EXISTS controllers TEXT[] NOT NULL DEFAULT '{}'; -- group: Telegram usernames allowed to switch (empty = everyone of the chat)
