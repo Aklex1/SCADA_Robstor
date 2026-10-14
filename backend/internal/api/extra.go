@@ -244,6 +244,21 @@ func (a *API) kitchenProxy(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- telegram
 
+// tgDriverTest: a test message to the «Связь с контроллерами» chat / topic.
+func (a *API) tgDriverTest(w http.ResponseWriter, r *http.Request) {
+	spec := a.Bot.Config().DriverChat
+	chat, topic, err := telegram.ParseChat(spec)
+	if spec == "" || err != nil {
+		fail(w, 400, "не задан чат «Связь с контроллерами»")
+		return
+	}
+	if err := a.Bot.SendTopic(r.Context(), chat, topic, "🧪 Тест: здесь будут сообщения о потере и восстановлении связи с контроллерами SCADA"); err != nil {
+		fail(w, 502, "Telegram: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 // tgTest: a test message to one chat of the whitelist (e.g. a group added to the bot).
 func (a *API) tgTest(w http.ResponseWriter, r *http.Request) {
 	chat, err := strconv.ParseInt(r.PathValue("chat"), 10, 64)

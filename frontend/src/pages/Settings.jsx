@@ -311,6 +311,9 @@ export default function SettingsPage() {
           <span className="muted" title="Нет связи с контроллером дольше минуты → сообщение; восстановление → сообщение с длительностью перерыва">Связь с контроллерами → чат</span>
           <input value={drvChat ?? (d.driver_chat || "")} placeholder="ChatID или ChatID:тема" onChange={(e) => setDrvChat(e.target.value)} style={{ width: 240 }} />
           <button disabled={drvChat === null} onClick={() => { saveBot({ driver_chat: drvChat }); setDrvChat(null); }}>Сохранить</button>
+          <button disabled={!d.driver_chat || drvChat !== null} title="Пробное сообщение в этот чат / тему" onClick={async () => {
+            try { await api("/api/telegram/driver-test", { method: "POST", body: {} }); toast("Отправлено"); } catch (e) { toast(e.message, "error"); }
+          }}>✉ Тест</button>
         </div>
         <div className="hint" style={{ marginTop: 0 }}>
           Незнакомому пользователю на /start бот отвечает: «Ваш ChatID: … Напишите администратору для добавления нового пользователя: {d.admin_contact || "@Alex_mlr_dev"}».<br />
