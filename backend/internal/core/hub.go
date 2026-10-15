@@ -48,6 +48,8 @@ type Actor struct {
 	User   string
 	Role   string
 	Source string // ui | schedule | auto | system
+	// Unlocked: may switch even in a «только наблюдение» section (Telegram full-access people)
+	Unlocked bool
 }
 
 type Hub struct {
@@ -599,7 +601,7 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 		return ErrReadOnly
 	}
 	// the interlock may switch a unit off even in a «только наблюдение» segment
-	if !h.ControlEnabled(n.Segment) && !(a.Source == "interlock" && c.Action == "off") {
+	if !h.ControlEnabled(n.Segment) && !a.Unlocked && !(a.Source == "interlock" && c.Action == "off") {
 		return ErrLocked
 	}
 	if (a.Source == "ui" || a.Source == "telegram" || a.Source == "voice" || a.Source == "widget") && h.IsAuto(nodeID) {

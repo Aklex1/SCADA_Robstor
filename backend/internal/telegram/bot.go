@@ -712,11 +712,14 @@ func (b *Bot) node(u store.TgUser, idx string, note string) screen {
 	case n.Kind == "sensor":
 	case !u.CanControl:
 		text += "\n\n👁 Только просмотр"
-	case !unlocked:
+	case !unlocked && !u.Super:
 		text += "\n\n🔒 Управление этим сегментом заблокировано в SCADA"
 	case auto && !u.Super:
 		text += "\n\n🅰 Узел в автомате — управление из SCADA (переведите в ручной режим)"
 	default:
+		if !unlocked {
+			text += "\n\n🔒 Раздел «только наблюдение» в SCADA — управляете по полному доступу"
+		}
 		if auto {
 			text += "\n\n🅰 Узел в автомате: команда переведёт его в «Ручной» (полный доступ)"
 		}
@@ -781,7 +784,7 @@ func (b *Bot) command(ctx context.Context, u store.TgUser, idx string, action st
 			return "Ошибка: " + err.Error()
 		}
 	}
-	err := b.hub.Command(ctx, core.Actor{User: "tg:" + u.Name, Role: "operator", Source: "telegram"}, n.FullID, drivers.Command{Action: action, Value: val})
+	err := b.hub.Command(ctx, core.Actor{User: "tg:" + u.Name, Role: "operator", Source: "telegram", Unlocked: u.Super}, n.FullID, drivers.Command{Action: action, Value: val})
 	if err != nil {
 		return "Ошибка: " + err.Error()
 	}
