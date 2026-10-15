@@ -245,6 +245,7 @@ export default function SettingsPage() {
   const [contact, setContact] = useState(null);
   const [proxy, setProxy] = useState(null); // bot proxy being edited
   const [drvChat, setDrvChat] = useState(null); // controller alerts chat being edited
+  const [supers, setSupers] = useState(null); // full-access people being edited
   const locs = plant.floors.flatMap((f) => f.locations.map((l) => ({ ...l, floorName: f.name })));
   const load = () => api("/api/telegram").then(setD).catch((e) => toast(e.message, "error"));
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
@@ -306,6 +307,14 @@ export default function SettingsPage() {
           <span className="muted" title="Если сервер SCADA не видит api.telegram.org — бот ходит через этот прокси (только бот)">Прокси для Telegram</span>
           <input value={proxy ?? (d.proxy || "")} placeholder="не нужен" onChange={(e) => setProxy(e.target.value)} style={{ width: 240 }} />
           <button disabled={proxy === null} onClick={() => { saveBot({ proxy }); setProxy(null); }}>Сохранить</button>
+        </div>
+        <div className="row">
+          <span className="muted" title="Из любого разрешённого чата: все локации и управление даже в «Авто» (прибор переводится в «Ручной»)">Полный доступ через бота</span>
+          <input value={supers ?? (d.super_users || []).map((s) => "@" + s).join(", ")} placeholder="@username, …"
+            onChange={(e) => setSupers(e.target.value)} style={{ width: 240 }} />
+          <button disabled={supers === null} onClick={() => {
+            saveBot({ super_users: supers.split(/[,\s]+/).map((x) => x.replace(/^@/, "").trim()).filter(Boolean) }); setSupers(null);
+          }}>Сохранить</button>
         </div>
         <div className="row">
           <span className="muted" title="Нет связи с контроллером дольше минуты → сообщение; восстановление → сообщение с длительностью перерыва">Связь с контроллерами → чат</span>

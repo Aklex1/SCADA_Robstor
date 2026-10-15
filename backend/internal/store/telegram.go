@@ -21,6 +21,8 @@ type TgUser struct {
 	Topic      int64      `json:"topic"` // forum topic of a group for notifications (0 = «Общее»)
 	// group chat: only these Telegram users (username without @, or numeric user id) may switch; empty = everyone
 	Controllers []string `json:"controllers"`
+	// Super: the sender is one of the bot's full-access people (set per message, not stored)
+	Super bool `json:"-"`
 }
 
 const tgCols = `chat_id, name, locations, can_control, notify, active, created_at, last_seen, topic, controllers`

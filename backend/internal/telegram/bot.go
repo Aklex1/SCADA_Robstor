@@ -33,6 +33,8 @@ type Config struct {
 	Proxy string `json:"proxy"`
 	// controller connection lost / restored → this chat («ChatID» or «ChatID:тема», e.g. -1003815487269:33)
 	DriverChat string `json:"driver_chat"`
+	// full access from any whitelisted chat: every location, switching even in «Авто» (the device goes to «Ручной»)
+	SuperUsers []string `json:"super_users"`
 }
 
 const defaultAdminContact = "@Alex_mlr_dev"
@@ -101,6 +103,14 @@ func (b *Bot) Run(ctx context.Context) {
 			c.NotifyMinSeverity = "major"
 		}
 		// 2026-10-14: controller connection alerts → the topic 33 of the group «Холодильник на кухне» (once; editable in the settings)
+		var superSeeded bool
+		if found, _ := b.st.GetSetting(ctx, "seed:2026-10-15:super-users", &superSeeded); !found {
+			if len(c.SuperUsers) == 0 {
+				c.SuperUsers = []string{"alex_mlr_dev", "paveval"}
+				_ = b.st.SetSetting(ctx, "telegram", c, "system")
+			}
+			_ = b.st.SetSetting(ctx, "seed:2026-10-15:super-users", true, "system")
+		}
 		var seeded bool
 		if found, _ := b.st.GetSetting(ctx, "seed:2026-10-14:driver-chat", &seeded); !found {
 			if c.DriverChat == "" {
@@ -178,6 +188,18 @@ type tgFrom struct {
 	ID        int64  `json:"id"`
 	FirstName string `json:"first_name"`
 	Username  string `json:"username"`
+}
+
+// isSuper: the sender is one of the bot's full-access people (Telegram username or numeric id).
+func (b *Bot) isSuper(from tgFrom) bool {
+	name, id := strings.ToLower(from.Username), strconv.FormatInt(from.ID, 10)
+	for _, s := range b.Config().SuperUsers {
+		s = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s), "@"))
+		if s != "" && ((name != "" && s == name) || s == id) {
+			return true
+		}
+	}
+	return false
 }
 
 // mayControl: a group chat may name the people allowed to switch (Controllers); a private chat is the person itself.
@@ -293,6 +315,9 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 		b.log.Error("tg user", "err", err)
 		return
 	}
+	if !ok && b.isSuper(from) { // a full-access person may use the bot from any chat, e.g. a private one
+		user, ok = store.TgUser{ChatID: chat, Name: "@" + from.Username, Active: true}, true
+	}
 	if !ok {
 		if u.Message != nil {
 			contact := b.Config().AdminContact
@@ -308,6 +333,13 @@ func (b *Bot) handle(ctx context.Context, token string, u update) {
 		return
 	}
 	b.st.TouchTgUser(ctx, chat)
+	if b.isSuper(from) {
+		user.Super, user.CanControl, user.Controllers = true, true, nil
+		user.Locations = user.Locations[:0:0]
+		for id := range b.hub.P().Locations {
+			user.Locations = append(user.Locations, id)
+		}
+	}
 
 	var sc screen
 	alert := ""
@@ -682,9 +714,12 @@ func (b *Bot) node(u store.TgUser, idx string, note string) screen {
 		text += "\n\n👁 Только просмотр"
 	case !unlocked:
 		text += "\n\n🔒 Управление этим сегментом заблокировано в SCADA"
-	case auto:
+	case auto && !u.Super:
 		text += "\n\n🅰 Узел в автомате — управление из SCADA (переведите в ручной режим)"
 	default:
+		if auto {
+			text += "\n\n🅰 Узел в автомате: команда переведёт его в «Ручной» (полный доступ)"
+		}
 		switch n.Kind {
 		case "cover":
 			kb = append(kb, []btn{c("▲ Открыть", "open"), c("■ Стоп", "stop"), c("▼ Закрыть", "close")})
@@ -740,6 +775,11 @@ func (b *Bot) command(ctx context.Context, u store.TgUser, idx string, action st
 	}
 	if !b.allowed(u, n.Location) || !u.CanControl {
 		return "Нет прав на управление"
+	}
+	if u.Super && b.hub.IsAuto(n.FullID) { // full access: take the device out of «Авто», so a scenario doesn't undo the command
+		if err := b.hub.SetModes(ctx, core.Actor{User: "tg:" + u.Name, Role: "operator", Source: "telegram"}, []string{n.FullID}, false, n.Name); err != nil {
+			return "Ошибка: " + err.Error()
+		}
 	}
 	err := b.hub.Command(ctx, core.Actor{User: "tg:" + u.Name, Role: "operator", Source: "telegram"}, n.FullID, drivers.Command{Action: action, Value: val})
 	if err != nil {

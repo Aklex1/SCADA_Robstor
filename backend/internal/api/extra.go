@@ -294,17 +294,18 @@ func (a *API) tgGet(w http.ResponseWriter, r *http.Request) {
 		masked = cfg.Token[:min(6, len(cfg.Token))] + "…" + cfg.Token[max(0, len(cfg.Token)-4):]
 	}
 	writeJSON(w, 200, map[string]any{"enabled": cfg.Enabled, "token_masked": masked, "has_token": cfg.Token != "",
-		"notify_min_severity": cfg.NotifyMinSeverity, "admin_contact": cfg.AdminContact, "proxy": cfg.Proxy, "driver_chat": cfg.DriverChat, "status": a.Bot.Status(), "users": users})
+		"notify_min_severity": cfg.NotifyMinSeverity, "admin_contact": cfg.AdminContact, "proxy": cfg.Proxy, "driver_chat": cfg.DriverChat, "super_users": cfg.SuperUsers, "status": a.Bot.Status(), "users": users})
 }
 
 func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Enabled           bool    `json:"enabled"`
-		Token             *string `json:"token"` // nil or "" = keep current
-		NotifyMinSeverity string  `json:"notify_min_severity"`
-		AdminContact      *string `json:"admin_contact"`
-		Proxy             *string `json:"proxy"`
-		DriverChat        *string `json:"driver_chat"`
+		Enabled           bool     `json:"enabled"`
+		Token             *string  `json:"token"` // nil or "" = keep current
+		NotifyMinSeverity string   `json:"notify_min_severity"`
+		AdminContact      *string  `json:"admin_contact"`
+		Proxy             *string  `json:"proxy"`
+		DriverChat        *string  `json:"driver_chat"`
+		SuperUsers        []string `json:"super_users"`
 	}
 	if decode(r, &req) != nil {
 		fail(w, 400, "неверный запрос")
@@ -338,6 +339,15 @@ func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		cfg.DriverChat = v
+	}
+	if req.SuperUsers != nil {
+		var su []string
+		for _, s := range req.SuperUsers {
+			if s = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s), "@")); s != "" {
+				su = append(su, s)
+			}
+		}
+		cfg.SuperUsers = su
 	}
 	if err := a.Bot.SetConfig(r.Context(), cfg, actor(r).User); err != nil {
 		fail(w, 400, err.Error())
