@@ -121,7 +121,13 @@ func (s *Scheduler) Enforce(ids []string) {
 
 func (s *Scheduler) apply(ctx context.Context, id string, on bool, why string) {
 	n := s.hub.P().Nodes[id]
-	if n == nil || !s.hub.IsAuto(id) || !s.hub.ControlEnabled(n.Segment) {
+	if n == nil || !s.hub.IsAuto(id) {
+		return
+	}
+	want := map[bool]string{true: "включить", false: "выключить"}[on]
+	if !s.hub.ControlEnabled(n.Segment) { // say so: a silently skipped schedule looks like a broken one
+		s.hub.journal(ctx, store.JournalEntry{Level: "warning", Category: "schedule", Source: "schedule", NodeID: id, Location: n.Location,
+			Message: fmt.Sprintf("%s: расписание (%s) не выполнено — раздел в режиме «только наблюдение»", n.Name, want)})
 		return
 	}
 	action := map[bool]string{true: "on", false: "off"}[on]
@@ -137,6 +143,8 @@ func (s *Scheduler) apply(ctx context.Context, id string, on bool, why string) {
 	err := s.hub.Command(ctx, Actor{User: "scheduler", Role: "operator", Source: "schedule"}, id, drivers.Command{Action: action})
 	if err != nil {
 		s.log.Warn("schedule command failed", "node", id, "why", why, "err", err)
+		s.hub.journal(ctx, store.JournalEntry{Level: "warning", Category: "schedule", Source: "schedule", NodeID: id, Location: n.Location,
+			Message: fmt.Sprintf("%s: расписание (%s) не выполнено — %v", n.Name, want, err)})
 	}
 }
 
