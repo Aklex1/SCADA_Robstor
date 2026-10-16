@@ -125,11 +125,7 @@ func (s *Scheduler) apply(ctx context.Context, id string, on bool, why string) {
 		return
 	}
 	want := map[bool]string{true: "включить", false: "выключить"}[on]
-	if !s.hub.ControlEnabled(n.Segment) { // say so: a silently skipped schedule looks like a broken one
-		s.hub.journal(ctx, store.JournalEntry{Level: "warning", Category: "schedule", Source: "schedule", NodeID: id, Location: n.Location,
-			Message: fmt.Sprintf("%s: расписание (%s) не выполнено — раздел в режиме «только наблюдение»", n.Name, want)})
-		return
-	}
+	// a device in «Авто» follows its schedule even in a «только наблюдение» section (the lock is for people)
 	action := map[bool]string{true: "on", false: "off"}[on]
 	switch n.Kind {
 	case "cover":
@@ -140,7 +136,7 @@ func (s *Scheduler) apply(ctx context.Context, id string, on bool, why string) {
 	if st, ok := s.hub.State(id); ok && ((on && st.Value == "on") || (!on && st.Value == "off")) {
 		return // already there
 	}
-	err := s.hub.Command(ctx, Actor{User: "scheduler", Role: "operator", Source: "schedule"}, id, drivers.Command{Action: action})
+	err := s.hub.Command(ctx, Actor{User: "scheduler", Role: "operator", Source: "schedule", Unlocked: true}, id, drivers.Command{Action: action})
 	if err != nil {
 		s.log.Warn("schedule command failed", "node", id, "why", why, "err", err)
 		s.hub.journal(ctx, store.JournalEntry{Level: "warning", Category: "schedule", Source: "schedule", NodeID: id, Location: n.Location,
