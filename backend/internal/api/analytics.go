@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"scada/internal/core"
+	"scada/internal/store"
 )
 
 // Analysis export of a location for a period (CSV for Excel, «;»-separated, UTF-8 with BOM): every state change
@@ -156,4 +157,35 @@ func (a *API) analyticsCSV(w http.ResponseWriter, r *http.Request) {
 		_ = cw.Write([]string{x.ts.In(a.TZ).Format("2006-01-02 15:04:05"), x.kind, x.id, x.name, x.zone, x.section, x.value, x.num, x.detail})
 	}
 	cw.Flush()
+}
+
+// decisions: the scenario decision log of a location for the period (charts window, «Решения регулятора»).
+func (a *API) decisions(w http.ResponseWriter, r *http.Request) {
+	locID := r.PathValue("location")
+	sc, p := a.scopeOf(r), a.Hub.P()
+	if p.Locations[locID] == nil || !sc.loc(locID) {
+		fail(w, 404, "локация не найдена")
+		return
+	}
+	to := time.Now()
+	from := to.Add(-24 * time.Hour)
+	if v, err := time.Parse(time.RFC3339, r.URL.Query().Get("from")); err == nil {
+		from = v
+	}
+	if v, err := time.Parse(time.RFC3339, r.URL.Query().Get("to")); err == nil {
+		to = v
+	}
+	if !from.Before(to) || to.Sub(from) > 93*24*time.Hour {
+		fail(w, 400, "период: до 93 дней")
+		return
+	}
+	rows, err := a.Store.AutoLog(r.Context(), locID, from, to)
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	if rows == nil {
+		rows = []store.AutoLogRow{}
+	}
+	writeJSON(w, 200, rows)
 }

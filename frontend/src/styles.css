@@ -681,3 +681,7 @@ button.banned { opacity: .55; }
 .chip { border: 1px solid var(--border2); background: var(--panel2); border-radius: 14px; padding: 3px 10px; font-size: 12px; }
 .chip.off { opacity: .4; }
 .chart-tip { position: absolute; top: 8px; background: var(--panel); border: 1px solid var(--border2); border-radius: 8px; padding: 6px 10px; font-size: 12px; pointer-events: none; min-width: 180px; box-shadow: var(--shadow); }
+.dec-table { width: 100%; font-size: 12px; border-collapse: collapse; }
+.dec-table th { position: sticky; top: 0; background: var(--panel); text-align: left; padding: 6px 8px; font-weight: 600; }
+.dec-table td { padding: 5px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+.dec-table tr.warn td { background: color-mix(in srgb, var(--yellow) 8%, transparent); }

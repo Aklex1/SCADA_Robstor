@@ -2,6 +2,7 @@
 // per period; underneath — when heating / air conditioning worked (from the device history).
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, getToken } from "../api.js";
+import { can, useStore } from "../store.jsx";
 import { Modal } from "./Automations.jsx";
 
 const RANGES = [["6ч", 6], ["24ч", 24], ["3 дня", 72], ["7 дней", 168], ["30 дней", 720]];
@@ -18,7 +19,17 @@ export function hasTempSensors(location) {
     ((n.unit || "").includes("°") || (n.ref || "").includes("temperature") || /_t$/.test(n.id) || /температур/i.test(n.name))));
 }
 
+// one decision of a scenario, short: what is on (valves / fans …) — for the table and the tooltip
+const onList = (d) => Object.values(d.outputs || {}).flat().filter((o) => o.value === "on" || o.value === "heat" || o.value === "cool").map((o) => o.name);
+const manualList = (d) => Object.values(d.outputs || {}).flat().filter((o) => !o.auto).map((o) => o.name);
+const fmtDT = (t) => new Date(t).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
 export default function TempCharts({ location, onClose }) {
+  const { user } = useStore();
+  const isOp = can(user, "operator");
+  const [decisions, setDecisions] = useState([]);
+  const [decFilter, setDecFilter] = useState("");
+  const [onlyChanges, setOnlyChanges] = useState(true);
   const [range, setRange] = useState(24);
   const [custom, setCustom] = useState(null); // {from, to} Date
   const [mode, setMode] = useState("line");
@@ -46,6 +57,8 @@ export default function TempCharts({ location, onClose }) {
     const pts = mode === "bars" ? 48 : 300;
     api(`/api/charts/${encodeURIComponent(location.id)}?from=${period.from.toISOString()}&to=${period.to.toISOString()}&points=${pts}`)
       .then(setData).catch((e) => setErr(e.message));
+    if (isOp) api(`/api/decisions/${encodeURIComponent(location.id)}?from=${period.from.toISOString()}&to=${period.to.toISOString()}`)
+      .then((l) => setDecisions((l || []).map((r) => ({ ...r, t: new Date(r.ts).getTime(), d: r.data || {} })))).catch(() => setDecisions([]));
   }, [location.id, period, mode]);
 
   const spanH = (period.to - period.from) / 3600e3;
@@ -140,6 +153,11 @@ export default function TempCharts({ location, onClose }) {
             {shown.map((s) => { const p = at(s); return p && <div key={s.id}><span style={{ color: s.color }}>●</span> {s.zone || s.name}: {p.v.toFixed(1)}°</div>; })}
             {acts.filter((a) => a.intervals.some(([f, t]) => new Date(f).getTime() <= hoverT && hoverT <= new Date(t).getTime())).map((a) =>
               <div key={a.id} className="muted">🔥 {a.name}</div>)}
+            {[...new Set(decisions.map((x) => x.name))].map((name) => {
+              let last = null;
+              for (const x of decisions) { if (x.name !== name) continue; if (x.t <= hoverT) last = x; else break; }
+              return last && <div key={name} style={{ marginTop: 2 }}>⚙ {name}: <b>{last.d.action || "—"}</b>{last.d.warning ? ` · ${last.d.warning}` : ""}</div>;
+            })}
           </div>
         )}
       </div>
@@ -160,9 +178,66 @@ export default function TempCharts({ location, onClose }) {
               </svg>
             </div>
           ))}
+          {isOp && <DecisionTable decisions={decisions} filter={decFilter} setFilter={setDecFilter} onlyChanges={onlyChanges} setOnlyChanges={setOnlyChanges} />}
           <div className="hint">Точка графика — среднее за {data.bucket_sec >= 3600 ? `${Math.round(data.bucket_sec / 3600)} ч` : `${Math.round(data.bucket_sec / 60)} мин`}; в длинных периодах светлая полоса — разброс мин–макс. Пунктир — улица. Наведите курсор — значения и что работало в этот момент.</div>
         </div>
       )}
     </Modal>
+  );
+}
+
+// «Решения регулятора»: what each scenario saw and decided (auto_log), newest first
+function DecisionTable({ decisions, filter, setFilter, onlyChanges, setOnlyChanges }) {
+  const names = [...new Set(decisions.map((x) => x.name))].sort();
+  const rows = useMemo(() => {
+    const prev = {};
+    const out = [];
+    for (const x of decisions) {
+      if (filter && x.name !== filter) continue;
+      const sig = JSON.stringify([x.d.action, x.d.warning, x.d.sp, x.d.enabled, onList(x.d), manualList(x.d)]);
+      if (onlyChanges && prev[x.name] === sig) continue;
+      prev[x.name] = sig;
+      out.push(x);
+    }
+    return out.reverse().slice(0, 500);
+  }, [decisions, filter, onlyChanges]);
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+        <b>Решения регулятора</b>
+        <span className="muted" style={{ fontSize: 12 }}>{decisions.length ? `${decisions.length} записей за период` : "за период записей нет (журнал ведётся с 19.10, 14:28)"}</span>
+        <span style={{ flex: 1 }} />
+        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="">все сценарии</option>
+          {names.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <label className="row" style={{ gap: 4, fontSize: 12 }}><input type="checkbox" checked={onlyChanges} onChange={(e) => setOnlyChanges(e.target.checked)} />только изменения</label>
+      </div>
+      {rows.length > 0 && (
+        <div style={{ maxHeight: 320, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
+          <table className="dec-table">
+            <thead><tr><th>Время</th><th>Сценарий</th><th>Т, °C</th><th>Уставка</th><th>Решение</th><th>Включено</th><th>Причина / примечание</th></tr></thead>
+            <tbody>
+              {rows.map((x, i) => {
+                const on = onList(x.d), man = manualList(x.d);
+                return (
+                  <tr key={i} className={x.d.warning ? "warn" : ""}>
+                    <td className="mono">{fmtDT(x.t)}</td>
+                    <td>{x.name}{!x.d.enabled ? <span className="muted"> (выкл)</span> : null}</td>
+                    <td>{x.d.value != null ? x.d.value.toFixed(1) : "—"}</td>
+                    <td>{x.d.sp != null ? x.d.sp : "—"}</td>
+                    <td><b>{x.d.action || "—"}</b></td>
+                    <td>{on.length ? on.join(", ") : <span className="muted">ничего</span>}</td>
+                    <td>{[x.d.warning, man.length ? `в ручном: ${man.join(", ")}` : "",
+                      Object.entries(x.d.input_age_s || {}).filter(([, v]) => v > 1800).map(([k, v]) => `датчик ${k} не обновлялся ${Math.round(v / 60)} мин`).join("; ")]
+                      .filter(Boolean).join(" · ") || <span className="muted">—</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

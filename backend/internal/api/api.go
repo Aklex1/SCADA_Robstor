@@ -66,6 +66,7 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("GET /api/nodes/{id}/history", a.history)
 	priv.HandleFunc("GET /api/charts/{location}", a.charts)
 	priv.HandleFunc("GET /api/analytics/{location}", a.need(auth.Operator, a.analyticsCSV))
+	priv.HandleFunc("GET /api/decisions/{location}", a.need(auth.Operator, a.decisions))
 	priv.HandleFunc("GET /api/schedules", a.listSchedules)
 	priv.HandleFunc("POST /api/schedules", a.need(auth.Operator, a.saveSchedule))
 	priv.HandleFunc("PUT /api/schedules/{id}", a.need(auth.Operator, a.saveSchedule))
