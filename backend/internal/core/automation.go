@@ -192,7 +192,9 @@ type Engine struct {
 	lastTick   time.Time
 	lightWant  map[int64]bool
 	lastMotion map[int64]time.Time
-	notified   map[int64]time.Time   // tg_notify: last reminder per scenario
+	notified   map[int64]time.Time // tg_notify: last reminder per scenario
+	logMarks   map[int64]logMark   // decision log: last signature and time per scenario
+	logPruned  time.Time
 	boosts     map[int64]*boostState // "режим гриля"
 	Lat, Lon   float64
 }
@@ -567,6 +569,7 @@ func (e *Engine) tick(ctx context.Context) {
 	e.lastTick = now
 	e.mu.Unlock()
 	e.hub.Publish(Event{Type: "automations", Data: e.Info()})
+	e.logDecisions(ctx, list, status, now)
 }
 
 // ---- lighting

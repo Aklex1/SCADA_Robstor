@@ -1,7 +1,7 @@
 // Temperature of a location over a chosen period: a line per sensor (and the street), or bars of the average
 // per period; underneath — when heating / air conditioning worked (from the device history).
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api.js";
+import { api, getToken } from "../api.js";
 import { Modal } from "./Automations.jsx";
 
 const RANGES = [["6ч", 6], ["24ч", 24], ["3 дня", 72], ["7 дней", 168], ["30 дней", 720]];
@@ -84,6 +84,19 @@ export default function TempCharts({ location, onClose }) {
         <span style={{ flex: 1 }} />
         <button className={mode === "line" ? "primary" : ""} onClick={() => setMode("line")}>Линии</button>
         <button className={mode === "bars" ? "primary" : ""} onClick={() => setMode("bars")}>Столбцы</button>
+        <button title="Все изменения датчиков, клапанов, вентиляторов, улица, подача ИТП и решения сценариев за период — CSV для Excel"
+          onClick={async () => {
+            try {
+              const r = await fetch(`/api/analytics/${encodeURIComponent(location.id)}?from=${period.from.toISOString()}&to=${period.to.toISOString()}`,
+                { headers: { Authorization: "Bearer " + getToken() } });
+              if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(await r.blob());
+              a.download = `scada-${location.id}-${localInput(period.from).slice(0, 10)}.csv`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            } catch (e) { setErr("Выгрузка: " + e.message); }
+          }}>⬇ CSV для анализа</button>
       </div>
       <div className="row" style={{ flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
         {series.map((s) => (
@@ -124,7 +137,7 @@ export default function TempCharts({ location, onClose }) {
         {hover != null && data && (
           <div className="chart-tip" style={{ left: Math.min(hover + 12, W - 220) }}>
             <b>{new Date(hoverT).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</b>
-            {shown.map((s) => { const p = at(s); return p && <div key={s.id}><span style={{ color: s.color }}>●</span> {s.name}: {p.v.toFixed(1)}°</div>; })}
+            {shown.map((s) => { const p = at(s); return p && <div key={s.id}><span style={{ color: s.color }}>●</span> {s.zone || s.name}: {p.v.toFixed(1)}°</div>; })}
             {acts.filter((a) => a.intervals.some(([f, t]) => new Date(f).getTime() <= hoverT && hoverT <= new Date(t).getTime())).map((a) =>
               <div key={a.id} className="muted">🔥 {a.name}</div>)}
           </div>

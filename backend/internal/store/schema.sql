@@ -180,3 +180,14 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 ALTER TABLE tg_users ADD COLUMN IF NOT EXISTS topic BIGINT NOT NULL DEFAULT 0; -- forum topic of a group (0 = «Общее»)
 ALTER TABLE tg_users ADD COLUMN IF NOT EXISTS controllers TEXT[] NOT NULL DEFAULT '{}'; -- group: Telegram usernames allowed to switch (empty = everyone of the chat)
+-- decisions of the scenarios (regulators) for debugging and analysis: on every change and every 5 min
+CREATE TABLE IF NOT EXISTS auto_log (
+    id       BIGSERIAL PRIMARY KEY,
+    ts       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    auto_id  BIGINT NOT NULL,
+    name     TEXT NOT NULL,
+    type     TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    data     JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS auto_log_loc_ts ON auto_log (location, ts);
