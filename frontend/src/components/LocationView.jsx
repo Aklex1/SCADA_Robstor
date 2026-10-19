@@ -9,6 +9,7 @@ import ItpView from "./ItpView.jsx";
 import NodeDrawer from "./NodeDrawer.jsx";
 import { AutomationCards, SegmentAutomationsModal, segmentAutomations } from "./Automations.jsx";
 import { isOnState } from "./Glyph.jsx";
+import TempCharts, { hasTempSensors } from "./TempCharts.jsx";
 
 
 const PRESETS = [["auto", "Авто"], ["compact", "Плотно"], ["rows", "Зоны строками"], ["columns", "Зоны в 2 колонки"]];
@@ -64,6 +65,7 @@ export default function LocationView({ location, extra }) {
   const { modes, control, states, drivers, user, act, layouts, toast, automations, nodes, plant } = useStore();
   const [sel, setSel] = useState(null);
   const [settingsFor, setSettingsFor] = useState(null);
+  const [charts, setCharts] = useState(false);
   const [editing, setEditing] = useState(false);
   // segment (section) reorder in edit mode: drag the ⠿ handle onto another section, or ◀ ▶
   const [segDrag, setSegDrag] = useState(null);
@@ -105,6 +107,7 @@ export default function LocationView({ location, extra }) {
           </div>
         </div>
         <div className="row">
+          {!editing && hasTempSensors(location) && <button onClick={() => setCharts(true)} title="Графики температуры за выбранный период">📈 Температура</button>}
           {isAdmin && (
             <button className={editing ? "primary" : ""} onClick={() => setEditing(!editing)}>
               {editing ? "Готово" : "Изменить расположение"}
@@ -240,6 +243,7 @@ export default function LocationView({ location, extra }) {
         </div>
       )}
 
+      {charts && <TempCharts location={location} onClose={() => setCharts(false)} />}
       {sel && <NodeDrawer id={sel} onClose={() => setSel(null)} />}
     </>
   );

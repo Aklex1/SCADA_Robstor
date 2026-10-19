@@ -678,3 +678,6 @@ button.banned { opacity: .55; }
 .dim-range { width: 100%; accent-color: var(--yellow); }
 .dim-range.ct { accent-color: var(--text); background: linear-gradient(90deg, #ffb46b, #fff4e5 50%, #cfe3ff); border-radius: 6px; height: 8px; }
 .linked-dimmer { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel2); }
+.chip { border: 1px solid var(--border2); background: var(--panel2); border-radius: 14px; padding: 3px 10px; font-size: 12px; }
+.chip.off { opacity: .4; }
+.chart-tip { position: absolute; top: 8px; background: var(--panel); border: 1px solid var(--border2); border-radius: 8px; padding: 6px 10px; font-size: 12px; pointer-events: none; min-width: 180px; box-shadow: var(--shadow); }
