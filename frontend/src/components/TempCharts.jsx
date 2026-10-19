@@ -62,7 +62,8 @@ export default function TempCharts({ location, onClose }) {
   const y = (v) => PAD.t + (1 - (v - lo) / (hi - lo)) * ih;
   const yTicks = []; const step = hi - lo > 20 ? 5 : hi - lo > 8 ? 2 : 1;
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) yTicks.push(v);
-  const xTicks = Array.from({ length: Math.max(2, Math.min(8, Math.floor(iw / 110))) + 1 }, (_, i, a) => t0 + ((t1 - t0) * i) / (a.length - 1));
+  const nTicks = Math.max(2, Math.min(8, Math.floor(iw / 110))); // Array.from's map has no 3rd argument: count it here
+  const xTicks = Array.from({ length: nTicks + 1 }, (_, i) => t0 + ((t1 - t0) * i) / nTicks);
 
   // value of each shown series at the hovered time (last point at or before it)
   const hoverT = hover != null ? t0 + ((hover - PAD.l) / iw) * (t1 - t0) : null;
