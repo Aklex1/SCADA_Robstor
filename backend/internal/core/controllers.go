@@ -37,7 +37,7 @@ var ControllerTypes = []map[string]string{
 	{"type": "ha", "title": "Home Assistant", "url_hint": "http://172.16.50.XX:8123", "secret": "Долгосрочный токен (профиль → Безопасность)"},
 	{"type": "jethub_mqtt", "title": "JetHome / JetHub — MQTT (Zigbee2MQTT, Modbus-мост SCADA)", "url_hint": "tcp://172.16.55.XX:1883", "secret": "Пароль MQTT (если есть)"},
 	{"type": "kitchen_vent", "title": "JetHub — веб-приложение вентиляции", "url_hint": "http://172.16.55.XX:5000", "secret": ""},
-	{"type": "modbus", "title": "Modbus TCP — шлюз RS-485/Ethernet или промежуточный контроллер", "url_hint": "tcp://IP:502 (Modbus TCP) или rtu+tcp://IP:4001 (RTU через TCP); ?poll=5", "secret": ""},
+	{"type": "modbus", "title": "Modbus — шлюз RS-485/Ethernet (регистры, реле) или промежуточный контроллер", "url_hint": "tcp://IP:502 (Modbus TCP) или rtu+tcp://IP:8899 (RTU через TCP, реле); ?poll=5&timeout=0.5", "secret": ""},
 }
 
 var ErrController = errors.New("контроллер")

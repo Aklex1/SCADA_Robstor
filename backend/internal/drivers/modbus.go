@@ -23,6 +23,7 @@ import (
 //   rtu+tcp://192.168.1.50:4001 — RTU frames over a TCP socket (a «transparent» serial server)
 // Query options: ?poll=5 (seconds), ?timeout=2 (seconds).
 // Refs: "mb:<slave>:<fn>:<address>:<type>", fn 3 = holding, 4 = input; type u16 | i16 | f32 | f32w (float, words swapped).
+//       "coil:<slave>[:<coil>]" — a relay (coil, default 0): read fn 1, on/off fn 5 (modbusrelay.go).
 
 type mbItem struct {
 	ref       string
@@ -51,6 +52,8 @@ type Modbus struct {
 	groups []mbGroup
 	single map[string]bool // groups that failed with an exception are read item by item
 	kick   chan struct{}
+	coils  []mbCoil
+	sink   Sink
 }
 
 func NewModbus(name, rawURL string, log *slog.Logger) (*Modbus, error) {
@@ -136,8 +139,14 @@ func (m *Modbus) Watch(refs []string) {
 		}
 		groups = append(groups, mbGroup{slave: it.slave, fn: it.fn, addr: it.addr, n: it.n, items: []mbItem{it}})
 	}
+	var coils []mbCoil
+	for _, r := range refs {
+		if c, ok := parseCoilRef(r); ok {
+			coils = append(coils, c)
+		}
+	}
 	m.mu.Lock()
-	m.items, m.groups = items, groups
+	m.items, m.groups, m.coils = items, groups, coils
 	m.mu.Unlock()
 	m.PollNow()
 }
@@ -151,6 +160,9 @@ func (m *Modbus) PollNow() {
 }
 
 func (m *Modbus) Run(ctx context.Context, sink Sink, online func(bool)) {
+	m.mu.Lock()
+	m.sink = sink
+	m.mu.Unlock()
 	up := false
 	set := func(v bool) {
 		if v != up {
@@ -167,6 +179,9 @@ func (m *Modbus) Run(ctx context.Context, sink Sink, online func(bool)) {
 			m.mu.Lock()
 			for _, it := range m.items {
 				sink(Update{Ref: it.ref, Value: "unavailable", Available: false})
+			}
+			for _, c := range m.coils {
+				sink(Update{Ref: c.ref, Value: "unavailable", Available: false})
 			}
 			m.mu.Unlock()
 		}
@@ -189,11 +204,25 @@ func (m *Modbus) Run(ctx context.Context, sink Sink, online func(bool)) {
 func (m *Modbus) pollOnce(ctx context.Context, sink Sink) bool {
 	m.mu.Lock()
 	groups := append([]mbGroup(nil), m.groups...)
+	coils := append([]mbCoil(nil), m.coils...)
 	m.mu.Unlock()
-	if len(groups) == 0 {
+	if len(groups) == 0 && len(coils) == 0 {
 		return m.ensureConn() == nil
 	}
 	linkOK := false
+	for _, c := range coils {
+		if ctx.Err() != nil {
+			return linkOK
+		}
+		u, err := m.readCoil(c)
+		if err == nil || !isLinkErr(err) {
+			linkOK = true
+		}
+		sink(u)
+		if isLinkErr(err) {
+			return false
+		}
+	}
 	for _, g := range groups {
 		if ctx.Err() != nil {
 			return linkOK
@@ -258,6 +287,9 @@ func decodeMb(it mbItem, r []uint16) Update {
 }
 
 func (m *Modbus) Command(ctx context.Context, t Target, c Command) error {
+	if coil, ok := parseCoilRef(t.Ref); ok {
+		return m.commandCoil(coil, c)
+	}
 	return fmt.Errorf("Modbus: команды прибору — через раздел устройства")
 }
 
@@ -341,7 +373,10 @@ func (m *Modbus) request(slave int, pdu []byte) ([]byte, error) {
 			return resp, nil
 		}
 		var to net.Error
-		if errors.As(err, &to) && to.Timeout() && !m.rtu {
+		if errors.As(err, &to) && to.Timeout() {
+			if m.rtu {
+				m.drainLocked() // a late answer must not be taken for the next one
+			}
 			return nil, err // the device did not answer; the connection itself is fine
 		}
 		m.conn.Close() // broken stream: reconnect once
@@ -369,7 +404,7 @@ func (m *Modbus) exchange(slave int, pdu []byte) ([]byte, error) {
 		switch {
 		case head[1]&0x80 != 0:
 			rest = 2 // CRC after the exception code
-		case head[1] == 3 || head[1] == 4:
+		case head[1] >= 1 && head[1] <= 4: // reads: byte count, data, CRC
 			rest = int(head[2]) + 2
 		default:
 			rest = 5 // echo of a write: addr(2) value/count(2) - 1 already read + CRC

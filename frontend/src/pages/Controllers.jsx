@@ -2,10 +2,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useStore } from "../store.jsx";
-import { Rs485Window, ZigbeeWindow } from "../components/ServiceTools.jsx";
+import { RelaysWindow, Rs485Window, ZigbeeWindow } from "../components/ServiceTools.jsx";
 import { ReplaceWizard, SshWindow } from "../components/ReplaceWizard.jsx";
 
-const TYPE_RU = { ha: "Home Assistant", jethub_mqtt: "JetHub MQTT", kitchen_vent: "JetHub вентиляция", modbus: "Modbus TCP" };
+const TYPE_RU = { ha: "Home Assistant", jethub_mqtt: "JetHub MQTT", kitchen_vent: "JetHub вентиляция", modbus: "Modbus / RS-485" };
 
 const PERIODS = [[1, "каждый день"], [3, "раз в 3 дня"], [7, "раз в неделю"], [14, "раз в 2 недели"], [30, "раз в месяц"]];
 
@@ -164,6 +164,7 @@ export default function ControllersPage() {
       {form && <Form initial={form} types={data.types} onDone={() => { setForm(null); load(); }} />}
       {svc?.kind === "zigbee" && <ZigbeeWindow driver={svc.driver} onClose={() => setSvc(null)} />}
       {svc?.kind === "rs485" && <Rs485Window driver={svc.driver} onClose={() => setSvc(null)} />}
+      {svc?.kind === "relays" && <RelaysWindow ctrl={svc.ctrl} onClose={() => setSvc(null)} />}
       {svc?.kind === "ssh" && <SshWindow ctrl={svc.ctrl} onClose={() => { setSvc(null); loadBackups(); }} />}
       {svc?.kind === "replace" && <ReplaceWizard ctrl={svc.ctrl} onClose={() => { setSvc(null); load(); }} />}
 
@@ -188,6 +189,8 @@ export default function ControllersPage() {
                     <button onClick={() => setSvc({ kind: "rs485", driver: c.id })} title="Тест линии RS-485 и связи с ПЧ">RS-485</button>
                     <button onClick={() => setSvc({ kind: "ssh", ctrl: c })} title="SSH-доступ SCADA (для полного бэкапа и замены)">SSH</button>
                   </>}
+                  {c.type === "modbus" && c.enabled && <button onClick={() => setSvc({ kind: "relays", ctrl: c })}
+                    title="Реле на линии RS-485: адрес, проверка, добавление в SCADA">RS-485 реле</button>}
                   {(c.type === "jethub_mqtt" || c.type === "ha") && <button className="danger" onClick={() => setSvc({ kind: "replace", ctrl: c })}
                     title="Поднять новый контроллер вместо вышедшего из строя по бэкапу">Заменить</button>}
                   <button onClick={() => setForm({ ...c, secret: "" })}>Изменить</button>

@@ -127,6 +127,8 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("GET /api/zigbee/{driver}", a.need(auth.Admin, a.zigbeeGet))
 	priv.HandleFunc("GET /api/modbus/{driver}", a.need(auth.Admin, a.modbusGet))
 	priv.HandleFunc("POST /api/modbus/{driver}/test", a.need(auth.Admin, a.modbusTest))
+	priv.HandleFunc("GET /api/relays/{driver}", a.need(auth.Admin, a.relaysInfo))
+	priv.HandleFunc("POST /api/relays/{driver}", a.need(auth.Admin, a.relays))
 	priv.HandleFunc("POST /api/zigbee/{driver}/permit", a.need(auth.Admin, a.zigbeePermit))
 	priv.HandleFunc("POST /api/zigbee/{driver}/rename", a.need(auth.Admin, a.zigbeeRename))
 	priv.HandleFunc("POST /api/zigbee/{driver}/free", a.need(auth.Admin, a.zigbeeFree))

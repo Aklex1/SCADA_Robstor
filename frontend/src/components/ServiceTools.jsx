@@ -325,3 +325,169 @@ export function Rs485Window({ driver, onClose }) {
     </Modal>
   );
 }
+
+// ---------------------------------------------------------------- RS-485 relays behind a Modbus converter
+
+const RELAY_KINDS = [["fan", "Тепловентилятор"], ["valve", "Клапан радиатора"], ["relay", "Реле"]];
+const coilAddr = (ref) => Number((ref || "").replace(/^coil:/, "").split(":")[0]);
+
+export function RelaysWindow({ ctrl, onClose }) {
+  const { toast, nodes, states, plant } = useStore();
+  const driver = ctrl.id;
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [cur, setCur] = useState(null);        // address read from the single relay on the line
+  const [newAddr, setNewAddr] = useState("");
+  const [addr, setAddr] = useState("");        // address to test / add
+  const [test, setTest] = useState(null);
+  const [scanTo, setScanTo] = useState(16);
+  const [found, setFound] = useState(null);
+  const [kind, setKind] = useState("fan");
+  const [name, setName] = useState("");
+  const [loc, setLoc] = useState("office");
+  const [seg, setSeg] = useState("");
+  const [zone, setZone] = useState("");
+
+  const mine = Object.values(nodes).filter((n) => n.driver === driver && n.ref?.startsWith("coil:"))
+    .sort((x, y) => coilAddr(x.ref) - coilAddr(y.ref));
+  const used = new Set(mine.map((n) => coilAddr(n.ref)));
+  const nextFree = () => { for (let i = 2; i <= 247; i++) if (!used.has(i)) return i; return ""; };
+  const locs = plant.floors.flatMap((f) => f.locations.map((l) => ({ ...l, floorName: f.name })));
+  const location = locs.find((l) => l.id === loc);
+  const segments = location?.segments || [];
+  const segTitle = Object.fromEntries(locs.flatMap((l) => l.segments.map((x) => [x.full_id, `${l.name} · ${x.name}`])));
+  const zones = [...new Set(Object.values(nodes).filter((n) => n.segment === seg && n.zone).map((n) => n.zone))];
+
+  useEffect(() => { api(`/api/relays/${encodeURIComponent(driver)}`).then(setInfo).catch((e) => setInfo({ error: e.message })); }, [driver]);
+  useEffect(() => { if (!seg && segments.length) setSeg((segments.find((s) => s.system === "heating") || segments[0]).full_id); }, [loc, segments.length]);
+  useEffect(() => { if (!name && addr) setName(`${kind === "fan" ? "Тепловентилятор" : kind === "valve" ? "Клапан" : "Реле"} ID${addr}`); }, [addr, kind, name]);
+
+  const call = async (label, body) => {
+    setBusy(label);
+    try { return await api(`/api/relays/${encodeURIComponent(driver)}`, { method: "POST", body }); }
+    catch (e) { toast(e.message, "error"); return null; }
+    finally { setBusy(""); }
+  };
+  const readAddr = async () => {
+    const r = await call("read", { op: "read_address" });
+    if (r) { setCur(r.address); setNewAddr(String(used.has(r.address) || r.address === 1 ? nextFree() : r.address)); setAddr(String(r.address)); setName(""); }
+  };
+  const writeAddr = async () => {
+    const n = Number(newAddr);
+    if (used.has(n) && !confirm(`Адрес ${n} уже занят прибором SCADA. Всё равно записать?`)) return;
+    const r = await call("write", { op: "set_address", address: n });
+    if (!r) return;
+    if (r.warning) toast(r.warning, "error");
+    else { toast(`Адрес реле: ${r.address}`); setCur(r.address); setAddr(String(r.address)); setName(""); }
+  };
+  const doTest = async (action) => {
+    const r = await call("test" + action, { op: "test", address: Number(addr), action });
+    setTest(r ? { addr, state: r.state, at: new Date() } : { addr, error: true, at: new Date() });
+  };
+  const scan = async () => { const r = await call("scan", { op: "scan", to: scanTo }); if (r) setFound(r.found); };
+  const add = async () => {
+    try {
+      await api("/api/devices", { method: "POST", body: { segment: seg, zone: zone.trim(), name: name.trim(), kind, driver, ref: `coil:${Number(addr)}` } });
+      toast(`«${name.trim()}» добавлен`);
+      setAddr(""); setName(""); setTest(null);
+    } catch (e) { toast(e.message, "error"); }
+  };
+  const remove = async (n) => {
+    if (!confirm(`Удалить «${n.name}» (адрес ${coilAddr(n.ref)}) из SCADA?`)) return;
+    try { await api(`/api/devices/${encodeURIComponent(n.full_id)}`, { method: "DELETE" }); toast("Удалено"); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  const stateRU = (v) => (v === "on" ? "ВКЛ" : v === "off" ? "ВЫКЛ" : "нет ответа");
+  const a = Number(addr);
+  const addrOK = a >= 1 && a <= 247;
+
+  return (
+    <Modal title={`RS-485 реле — ${ctrl.title}`} onClose={onClose} wide>
+      <div style={{ display: "grid", gap: 14 }}>
+        <div className="hint" style={{ marginTop: 0 }}>
+          Конвертер <span className="mono">{ctrl.url}</span>. Реле — как в отоплении ресторана: 9600 бод, 8N1, катушка 0.
+          {info?.error && <div className="err">{info.error}</div>}
+          {info && !info.error && !info.rtu && <div className="err">Чтение и смена адреса работают только с адресом rtu+tcp:// (конвертер в прозрачном режиме «TCP Server»).</div>}
+        </div>
+
+        <section className="card" style={{ padding: 12, display: "grid", gap: 8 }}>
+          <b>1. Новое реле: адрес</b>
+          <div className="muted" style={{ fontSize: 12 }}>На линии должно быть <b>только одно</b> реле (остальные отключите от A/B): адрес читается и пишется широковещательно.</div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button disabled={!!busy} onClick={readAddr}>{busy === "read" ? "Читаю…" : "Прочитать адрес"}</button>
+            {cur != null && <span>текущий адрес: <b>{cur}</b>{used.has(cur) ? <span className="err" style={{ display: "inline" }}> — занят в SCADA</span> : null}</span>}
+            <span className="grow" />
+            <label className="row" style={{ gap: 6 }}>новый адрес
+              <input type="number" min={1} max={247} value={newAddr} style={{ width: 80 }} onChange={(e) => setNewAddr(e.target.value)} /></label>
+            <button className="primary" disabled={!!busy || !(Number(newAddr) >= 1 && Number(newAddr) <= 247)} onClick={writeAddr}>{busy === "write" ? "Записываю…" : "Записать адрес"}</button>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>Свободный адрес: {nextFree()} · занятые: {[...used].sort((x, y) => x - y).join(", ") || "—"}</div>
+        </section>
+
+        <section className="card" style={{ padding: 12, display: "grid", gap: 8 }}>
+          <b>2. Проверка: опрос и переключение</b>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <label className="row" style={{ gap: 6 }}>адрес <input type="number" min={1} max={247} value={addr} style={{ width: 80 }} onChange={(e) => { setAddr(e.target.value); setName(""); }} /></label>
+            <button disabled={!!busy || !addrOK} onClick={() => doTest("read")}>Опросить</button>
+            <button disabled={!!busy || !addrOK} onClick={() => doTest("on")}>Включить</button>
+            <button disabled={!!busy || !addrOK} onClick={() => doTest("off")}>Выключить</button>
+            {test && <span>адрес {test.addr}: {test.error ? <b style={{ color: "var(--red)" }}>нет ответа</b> : <b>{stateRU(test.state)}</b>} <span className="muted">{fmtT(test.at)}</span></span>}
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <span className="muted">найти все реле на линии: адреса 1…</span>
+            <select value={scanTo} onChange={(e) => setScanTo(Number(e.target.value))}>
+              <option value={16}>16</option><option value={32}>32</option><option value={64}>64</option><option value={247}>247 (долго)</option></select>
+            <button disabled={!!busy} onClick={scan}>{busy === "scan" ? "Ищу…" : "Поиск"}</button>
+            {found && (found.length ? found.map((f) => (
+              <button key={f.address} className="chip" onClick={() => { setAddr(String(f.address)); setName(""); }}
+                title={used.has(f.address) ? "уже в SCADA" : "выбрать"}>{f.address}: {stateRU(f.state)}{used.has(f.address) ? " ✓" : ""}</button>
+            )) : <span className="muted">никто не ответил</span>)}
+          </div>
+        </section>
+
+        <section className="card" style={{ padding: 12, display: "grid", gap: 8 }}>
+          <b>3. Добавить в SCADA</b>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <span>адрес <b>{addrOK ? a : "—"}</b>{used.has(a) ? <span style={{ color: "var(--red)" }}> — уже в SCADA</span> : null}</span>
+            <select value={kind} onChange={(e) => { setKind(e.target.value); setName(""); }}>
+              {RELAY_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+            <input placeholder="название" value={name} style={{ minWidth: 200 }} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <select value={loc} onChange={(e) => { setLoc(e.target.value); setSeg(""); setZone(""); }}>
+              {locs.map((l) => <option key={l.id} value={l.id}>{l.floorName} · {l.name}</option>)}</select>
+            <select value={seg} onChange={(e) => { setSeg(e.target.value); setZone(""); }}>
+              <option value="">— раздел —</option>
+              {segments.map((x) => <option key={x.full_id} value={x.full_id}>{x.name}</option>)}</select>
+            <input list="relay-zones" placeholder="зона, например «Переговорная»" value={zone} style={{ width: 220 }} onChange={(e) => setZone(e.target.value)} />
+            <datalist id="relay-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
+            <button className="primary" disabled={!addrOK || used.has(a) || !seg || !name.trim()} onClick={add}>Добавить</button>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>Приборы появятся в выбранном разделе и зоне. Автоматическое регулирование — сценарий «Отопление зоны» в «Автоматизациях» (нужен датчик температуры зоны).</div>
+        </section>
+
+        <section className="card" style={{ padding: 0, overflow: "auto" }}>
+          <table>
+            <thead><tr><th>Адрес</th><th>Прибор</th><th>Раздел / зона</th><th>Состояние</th><th /></tr></thead>
+            <tbody>
+              {mine.length === 0 && <tr><td colSpan={5} className="muted">Через этот конвертер пока нет приборов</td></tr>}
+              {mine.map((n) => {
+                const s = states[n.full_id];
+                return (
+                  <tr key={n.full_id}>
+                    <td className="mono">{coilAddr(n.ref)}</td>
+                    <td>{n.name} <span className="muted">· {RELAY_KINDS.find(([k]) => k === n.kind)?.[1] || n.kind}</span></td>
+                    <td>{segTitle[n.segment] || n.segment}{n.zone ? ` · ${n.zone}` : ""}</td>
+                    <td><span className={"dot" + (s?.available ? "" : " bad")} /> {s?.available ? stateRU(s.value) : "нет ответа"}</td>
+                    <td className="row"><button onClick={() => { setAddr(String(coilAddr(n.ref))); setName(""); }}>Проверить</button>
+                      <button className="danger" onClick={() => remove(n)}>Удалить</button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </Modal>
+  );
+}
