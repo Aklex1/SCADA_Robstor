@@ -12,7 +12,8 @@ import (
 // Modbus relays on an RS-485 line behind a converter (the same relay modules as the restaurant heating on the
 // JetHub, 9600 8N1): coil 0 = the relay (read fn 1, write fn 5 0xFF00 / 0x0000).
 // Service (admin, one relay on the line): the address is read with a broadcast fn 3 register 0 (the relay answers
-// as slave 0, address in the low byte) and set with a broadcast fn 16 register 0 = [new, 0] (no answer).
+// as slave 0, address in the low byte) and set with a broadcast fn 16 register 0 = new address (low byte; the
+// relay echoes the request).
 // Broadcasts need RTU frames (rtu+tcp:// — the converter in transparent «TCP server» mode).
 
 type mbCoil struct {
@@ -167,7 +168,7 @@ func (m *Modbus) RelaySetAddress(addr int) error {
 	if err := m.connLocked(); err != nil {
 		return err
 	}
-	frame := []byte{0, 16, 0, 0, 0, 1, 2, byte(addr), 0}
+	frame := []byte{0, 16, 0, 0, 0, 1, 2, 0, byte(addr)} // register 0 = address (low byte; checked on the office relay)
 	frame = binary.LittleEndian.AppendUint16(frame, crc16(frame))
 	_ = m.conn.SetDeadline(time.Now().Add(m.timeout))
 	if _, err := m.conn.Write(frame); err != nil {

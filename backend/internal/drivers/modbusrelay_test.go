@@ -54,7 +54,7 @@ func (f *fakeRelays) serve(t *testing.T, ln net.Listener) {
 				case slave == 0 && req[1] == 16:
 					for a, v := range f.state {
 						delete(f.state, a)
-						f.state[req[7]] = v
+						f.state[req[8]] = v // value 0x00NN
 					}
 				case req[1] == 1:
 					if v, ok := f.state[slave]; ok {
