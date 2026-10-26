@@ -110,6 +110,9 @@ func (a *API) sources(w http.ResponseWriter, r *http.Request) {
 	var out []src
 	for name, online := range on {
 		_, browse := a.Hub.Driver(name).(drivers.Browser)
+		if _, relays := a.Hub.Driver(name).(relayCtl); relays {
+			browse = true // the converter's ready RS-485 relays
+		}
 		out = append(out, src{Driver: name, Title: a.Hub.DriverTitle(name), Online: online, Browse: browse, RawRelay: a.Ctrls.HasBridge(name)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Title < out[j].Title })
@@ -118,15 +121,20 @@ func (a *API) sources(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) sourceEntities(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("driver")
-	b, ok := a.Hub.Driver(name).(drivers.Browser)
-	if !ok {
-		fail(w, 404, "источник не поддерживает список устройств")
-		return
-	}
-	list, err := b.Browse(r.Context())
-	if err != nil {
-		fail(w, 502, err.Error())
-		return
+	var list []drivers.Entity
+	if _, ok := a.Hub.Driver(name).(relayCtl); ok {
+		list = a.relayEntities(r.Context(), name)
+	} else {
+		b, ok := a.Hub.Driver(name).(drivers.Browser)
+		if !ok {
+			fail(w, 404, "источник не поддерживает список устройств")
+			return
+		}
+		var err error
+		if list, err = b.Browse(r.Context()); err != nil {
+			fail(w, 502, err.Error())
+			return
+		}
 	}
 	used := map[string]string{}
 	for _, n := range a.Hub.P().Nodes {

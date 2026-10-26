@@ -685,3 +685,10 @@ button.banned { opacity: .55; }
 .dec-table th { position: sticky; top: 0; background: var(--panel); text-align: left; padding: 6px 8px; font-weight: 600; }
 .dec-table td { padding: 5px 8px; border-top: 1px solid var(--border); vertical-align: top; }
 .dec-table tr.warn td { background: color-mix(in srgb, var(--yellow) 8%, transparent); }
+.add-tree { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: 12px; }
+.add-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.add-col-h { font-size: 12px; margin-bottom: 4px; }
+.add-col > .ent, .add-list .ent { grid-template-columns: 1fr auto; }
+.add-col > .ent { display: flex; gap: 8px; }
+.add-list { max-height: 380px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); }
+@media (max-width: 700px) { .add-tree { grid-template-columns: 1fr; } }

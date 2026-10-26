@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { can, canSys, groupTargets, lightsToOff, useStore } from "../store.jsx";
+import AddDevice from "./AddDevice.jsx";
 import { api } from "../api.js";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
@@ -67,6 +68,7 @@ export default function LocationView({ location, extra }) {
   const [settingsFor, setSettingsFor] = useState(null);
   const [charts, setCharts] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [addTo, setAddTo] = useState(null); // section for «+ устройство»
   // segment (section) reorder in edit mode: drag the ⠿ handle onto another section, or ◀ ▶
   const [segDrag, setSegDrag] = useState(null);
   const [segOver, setSegOver] = useState(null);
@@ -165,6 +167,7 @@ export default function LocationView({ location, extra }) {
                 <span className="grow" />
                 {editing ? (
                   <div className="row" style={{ gap: 6 }}>
+                    {isAdmin && <button className="primary" onClick={() => setAddTo(seg)} title="Добавить устройство контроллера в этот раздел">+ устройство</button>}
                     <div className="am" title="Порядок секций">
                       <button onClick={() => moveSeg(seg.full_id, -1)} aria-label="Переместить раньше">◀</button>
                       <button onClick={() => moveSeg(seg.full_id, 1)} aria-label="Переместить дальше">▶</button>
@@ -237,6 +240,7 @@ export default function LocationView({ location, extra }) {
         </div>
       )}
 
+      {addTo && <AddDevice segment={location.segments.find((x) => x.full_id === addTo.full_id) || addTo} onClose={() => setAddTo(null)} />}
       {drag.dragging && (
         <div className="drag-ghost" style={{ left: drag.dragging.x, top: drag.dragging.y }}>
           <span className="ghost-dot" />{drag.dragging.name}

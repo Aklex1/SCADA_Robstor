@@ -344,22 +344,16 @@ export function RelaysWindow({ ctrl, onClose }) {
   const [found, setFound] = useState(null);
   const [kind, setKind] = useState("fan");
   const [name, setName] = useState("");
-  const [loc, setLoc] = useState("office");
-  const [seg, setSeg] = useState("");
-  const [zone, setZone] = useState("");
 
-  const mine = Object.values(nodes).filter((n) => n.driver === driver && n.ref?.startsWith("coil:"))
-    .sort((x, y) => coilAddr(x.ref) - coilAddr(y.ref));
-  const used = new Set(mine.map((n) => coilAddr(n.ref)));
+  const ready = info?.ready || [];
+  const placed = Object.fromEntries(Object.values(nodes).filter((n) => n.driver === driver && n.ref?.startsWith("coil:")).map((n) => [coilAddr(n.ref), n]));
+  const used = new Set([...ready.map((r) => r.address), ...Object.keys(placed).map(Number)]);
   const nextFree = () => { for (let i = 2; i <= 247; i++) if (!used.has(i)) return i; return ""; };
   const locs = plant.floors.flatMap((f) => f.locations.map((l) => ({ ...l, floorName: f.name })));
-  const location = locs.find((l) => l.id === loc);
-  const segments = location?.segments || [];
   const segTitle = Object.fromEntries(locs.flatMap((l) => l.segments.map((x) => [x.full_id, `${l.name} · ${x.name}`])));
-  const zones = [...new Set(Object.values(nodes).filter((n) => n.segment === seg && n.zone).map((n) => n.zone))];
 
-  useEffect(() => { api(`/api/relays/${encodeURIComponent(driver)}`).then(setInfo).catch((e) => setInfo({ error: e.message })); }, [driver]);
-  useEffect(() => { if (!seg && segments.length) setSeg((segments.find((s) => s.system === "heating") || segments[0]).full_id); }, [loc, segments.length]);
+  const load = () => api(`/api/relays/${encodeURIComponent(driver)}`).then(setInfo).catch((e) => setInfo({ error: e.message }));
+  useEffect(() => { load(); }, [driver]);
   useEffect(() => { if (!name && addr) setName(`${kind === "fan" ? "Тепловентилятор" : kind === "valve" ? "Клапан" : "Реле"} ID${addr}`); }, [addr, kind, name]);
 
   const call = async (label, body) => {
@@ -386,16 +380,13 @@ export function RelaysWindow({ ctrl, onClose }) {
   };
   const scan = async () => { const r = await call("scan", { op: "scan", to: scanTo }); if (r) setFound(r.found); };
   const add = async () => {
-    try {
-      await api("/api/devices", { method: "POST", body: { segment: seg, zone: zone.trim(), name: name.trim(), kind, driver, ref: `coil:${Number(addr)}` } });
-      toast(`«${name.trim()}» добавлен`);
-      setAddr(""); setName(""); setTest(null);
-    } catch (e) { toast(e.message, "error"); }
+    const r = await call("add", { op: "ready_add", address: Number(addr), kind, name: name.trim() });
+    if (r) { toast(`«${name.trim()}» — в списке готовых устройств`); setInfo({ ...info, ready: r.ready }); setAddr(""); setName(""); setTest(null); }
   };
-  const remove = async (n) => {
-    if (!confirm(`Удалить «${n.name}» (адрес ${coilAddr(n.ref)}) из SCADA?`)) return;
-    try { await api(`/api/devices/${encodeURIComponent(n.full_id)}`, { method: "DELETE" }); toast("Удалено"); }
-    catch (e) { toast(e.message, "error"); }
+  const remove = async (x) => {
+    if (!confirm(`Убрать «${x.name}» (адрес ${x.address}) из списка готовых?`)) return;
+    const r = await call("del", { op: "ready_del", address: x.address });
+    if (r) { toast("Удалено"); setInfo({ ...info, ready: r.ready }); }
   };
   const stateRU = (v) => (v === "on" ? "ВКЛ" : v === "off" ? "ВЫКЛ" : "нет ответа");
   const a = Number(addr);
@@ -446,41 +437,33 @@ export function RelaysWindow({ ctrl, onClose }) {
         </section>
 
         <section className="card" style={{ padding: 12, display: "grid", gap: 8 }}>
-          <b>3. Добавить в SCADA</b>
+          <b>3. В список готовых устройств</b>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <span>адрес <b>{addrOK ? a : "—"}</b>{used.has(a) ? <span style={{ color: "var(--red)" }}> — уже в SCADA</span> : null}</span>
+            <span>адрес <b>{addrOK ? a : "—"}</b>{used.has(a) ? <span style={{ color: "var(--red)" }}> — уже в списке</span> : null}</span>
             <select value={kind} onChange={(e) => { setKind(e.target.value); setName(""); }}>
               {RELAY_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-            <input placeholder="название" value={name} style={{ minWidth: 200 }} onChange={(e) => setName(e.target.value)} />
+            <input placeholder="название" value={name} style={{ minWidth: 220 }} onChange={(e) => setName(e.target.value)} />
+            <button className="primary" disabled={!!busy || !addrOK || used.has(a) || !name.trim()} onClick={add}>Добавить</button>
           </div>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <select value={loc} onChange={(e) => { setLoc(e.target.value); setSeg(""); setZone(""); }}>
-              {locs.map((l) => <option key={l.id} value={l.id}>{l.floorName} · {l.name}</option>)}</select>
-            <select value={seg} onChange={(e) => { setSeg(e.target.value); setZone(""); }}>
-              <option value="">— раздел —</option>
-              {segments.map((x) => <option key={x.full_id} value={x.full_id}>{x.name}</option>)}</select>
-            <input list="relay-zones" placeholder="зона, например «Переговорная»" value={zone} style={{ width: 220 }} onChange={(e) => setZone(e.target.value)} />
-            <datalist id="relay-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
-            <button className="primary" disabled={!addrOK || used.has(a) || !seg || !name.trim()} onClick={add}>Добавить</button>
-          </div>
-          <div className="muted" style={{ fontSize: 12 }}>Приборы появятся в выбранном разделе и зоне. Автоматическое регулирование — сценарий «Отопление зоны» в «Автоматизациях» (нужен датчик температуры зоны).</div>
+          <div className="muted" style={{ fontSize: 12 }}>Готовое устройство размещается в зоне на странице локации: «Изменить расположение» → в разделе «+ устройство» → контроллер «{ctrl.title}» → реле.</div>
         </section>
 
         <section className="card" style={{ padding: 0, overflow: "auto" }}>
           <table>
-            <thead><tr><th>Адрес</th><th>Прибор</th><th>Раздел / зона</th><th>Состояние</th><th /></tr></thead>
+            <thead><tr><th>Адрес</th><th>Готовое устройство</th><th>Где размещено</th><th>Состояние</th><th /></tr></thead>
             <tbody>
-              {mine.length === 0 && <tr><td colSpan={5} className="muted">Через этот конвертер пока нет приборов</td></tr>}
-              {mine.map((n) => {
-                const s = states[n.full_id];
+              {ready.length === 0 && <tr><td colSpan={5} className="muted">Список готовых устройств этого конвертера пуст</td></tr>}
+              {ready.map((x) => {
+                const n = placed[x.address];
+                const s = n && states[n.full_id];
                 return (
-                  <tr key={n.full_id}>
-                    <td className="mono">{coilAddr(n.ref)}</td>
-                    <td>{n.name} <span className="muted">· {RELAY_KINDS.find(([k]) => k === n.kind)?.[1] || n.kind}</span></td>
-                    <td>{segTitle[n.segment] || n.segment}{n.zone ? ` · ${n.zone}` : ""}</td>
-                    <td><span className={"dot" + (s?.available ? "" : " bad")} /> {s?.available ? stateRU(s.value) : "нет ответа"}</td>
-                    <td className="row"><button onClick={() => { setAddr(String(coilAddr(n.ref))); setName(""); }}>Проверить</button>
-                      <button className="danger" onClick={() => remove(n)}>Удалить</button></td>
+                  <tr key={x.address}>
+                    <td className="mono">{x.address}</td>
+                    <td>{x.name} <span className="muted">· {RELAY_KINDS.find(([k]) => k === x.kind)?.[1] || x.kind}</span></td>
+                    <td>{n ? `${segTitle[n.segment] || n.segment}${n.zone ? ` · ${n.zone}` : ""}` : <span className="muted">не размещено</span>}</td>
+                    <td>{n ? <><span className={"dot" + (s?.available ? "" : " bad")} /> {s?.available ? stateRU(s.value) : "нет ответа"}</> : <span className="muted">—</span>}</td>
+                    <td className="row"><button onClick={() => { setAddr(String(x.address)); setName(x.name); setKind(x.kind); }}>Проверить</button>
+                      <button className="danger" disabled={!!n} title={n ? "Сначала уберите прибор из раздела" : ""} onClick={() => remove(x)}>Удалить</button></td>
                   </tr>
                 );
               })}
