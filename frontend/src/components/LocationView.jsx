@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { can, canSys, groupTargets, lightsToOff, useStore } from "../store.jsx";
-import AddDevice from "./AddDevice.jsx";
+import AddDevice, { HeatZonesTodo } from "./AddDevice.jsx";
 import { api } from "../api.js";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 import SegmentPlan from "./SegmentPlan.jsx";
@@ -209,6 +209,7 @@ export default function LocationView({ location, extra }) {
                 </>}
               </div>
               {!editing && <AutomationCards segment={seg} />}
+              {!editing && isAdmin && seg.system === "heating" && <HeatZonesTodo segment={seg} location={location} />}
               {settingsFor === seg.full_id && <SegmentAutomationsModal segment={seg} onClose={() => setSettingsFor(null)} />}
               {!editing && seg.plans?.length > 0 && (
                 <div className="rp-row">

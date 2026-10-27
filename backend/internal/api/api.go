@@ -143,6 +143,7 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("PUT /api/automations/{id}", a.need(auth.Admin, a.automationSave))
 	priv.HandleFunc("PATCH /api/automations/{id}/params", a.need(auth.Operator, a.automationParams))
 	priv.HandleFunc("DELETE /api/automations/{id}", a.need(auth.Admin, a.automationDelete))
+	priv.HandleFunc("POST /api/heating-zones", a.need(auth.Admin, a.heatingZone))
 	priv.HandleFunc("GET /api/telegram", a.need(auth.Admin, a.tgGet))
 	priv.HandleFunc("PUT /api/telegram", a.need(auth.Admin, a.tgSave))
 	priv.HandleFunc("POST /api/telegram/users", a.need(auth.Admin, a.tgSaveUser))

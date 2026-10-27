@@ -90,3 +90,55 @@ export default function AddDevice({ segment, onClose }) {
     </Modal>
   );
 }
+
+// Zones of a heating section without a «Отопление зоны» scenario (UI-built sections): pick the zone's temperature
+// sensor and the setpoint → the scenario is created with all fans / valves of the zone (then follows the zone).
+const isTemp = (n) => (n.kind === "sensor" && ((n.unit || "").includes("°") || (n.ref || "").includes("temperature") || /_t$/.test(n.id) || /температур/i.test(n.name))) || n.kind === "climate";
+
+export function HeatZonesTodo({ segment, location }) {
+  const { automations, nodes, toast } = useStore();
+  const [pick, setPick] = useState({});
+  const segNodes = (segment.nodes || []).filter((n) => !n.hidden);
+  const zones = [...new Set(segNodes.filter((n) => (n.kind === "fan" || n.kind === "valve") && n.zone).map((n) => n.zone))];
+  const covered = new Set();
+  for (const a of automations.filter((x) => x.type === "heating_zone")) {
+    for (const id of [a.inputs?.temp, ...Object.values(a.outputs || {}).flat()]) {
+      const n = nodes[id];
+      if (n && n.segment === segment.full_id && n.zone) covered.add(n.zone);
+    }
+  }
+  const todo = zones.filter((z) => !covered.has(z));
+  if (!todo.length) return null;
+  const sensors = location.segments.flatMap((s) => (s.nodes || []).filter(isTemp).map((n) => ({ ...n, segName: s.name })));
+  const setup = async (zone) => {
+    const p = pick[zone] || {};
+    const sensor = p.sensor || sensors.find((n) => n.zone === zone)?.full_id;
+    try {
+      await api("/api/heating-zones", { method: "POST", body: { segment: segment.full_id, zone, sensor, setpoint: Number(p.sp || 21) } });
+      toast(`Зона «${zone}»: автоматика настроена`);
+    } catch (e) { toast(e.message, "error"); }
+  };
+  return (
+    <div className="zone-todo">
+      {todo.map((z) => {
+        const p = pick[z] || {};
+        const def = sensors.find((n) => n.zone === z)?.full_id || "";
+        return (
+          <div key={z} className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <span>Зона <b>«{z}»</b>: автоматика не настроена.</span>
+            {sensors.length ? <>
+              <select value={p.sensor ?? def} onChange={(e) => setPick({ ...pick, [z]: { ...p, sensor: e.target.value } })}>
+                <option value="">— датчик температуры —</option>
+                {sensors.map((n) => <option key={n.full_id} value={n.full_id}>{n.name}{n.zone ? ` · ${n.zone}` : ""} ({n.segName})</option>)}
+              </select>
+              <label className="row" style={{ gap: 4 }}>уставка
+                <input type="number" min={10} max={30} step={0.5} value={p.sp ?? 21} style={{ width: 70 }}
+                  onChange={(e) => setPick({ ...pick, [z]: { ...p, sp: e.target.value } })} /> °C</label>
+              <button className="primary" disabled={!(p.sensor ?? def)} onClick={() => setup(z)}>Включить автоматику</button>
+            </> : <span className="muted">В локации нет датчика температуры: добавьте его в эту зону — «Изменить расположение» → «+ устройство» (Zigbee / Home Assistant).</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

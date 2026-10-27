@@ -53,6 +53,7 @@ func (a *API) deviceAdd(w http.ResponseWriter, r *http.Request) {
 		devErr(w, err)
 		return
 	}
+	a.syncZones(r)
 	writeJSON(w, 200, map[string]string{"id": id})
 }
 
@@ -66,6 +67,7 @@ func (a *API) deviceUpdate(w http.ResponseWriter, r *http.Request) {
 		devErr(w, err)
 		return
 	}
+	a.syncZones(r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -74,6 +76,7 @@ func (a *API) deviceDelete(w http.ResponseWriter, r *http.Request) {
 		devErr(w, err)
 		return
 	}
+	a.syncZones(r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -82,6 +85,7 @@ func (a *API) deviceRestore(w http.ResponseWriter, r *http.Request) {
 		devErr(w, err)
 		return
 	}
+	a.syncZones(r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -95,6 +99,7 @@ func (a *API) deviceMove(w http.ResponseWriter, r *http.Request) {
 		devErr(w, err)
 		return
 	}
+	a.syncZones(r)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -248,4 +253,29 @@ func (a *API) structureDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// syncZones: the zone heating scenarios of UI-built sections follow the devices of their zones.
+func (a *API) syncZones(r *http.Request) {
+	if a.Auto != nil {
+		a.Auto.SyncHeatingZones(r.Context(), actor(r))
+	}
+}
+
+// heatingZone: POST /api/heating-zones {segment, zone, sensor, setpoint} — the zone's «Отопление зоны» scenario.
+func (a *API) heatingZone(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Segment, Zone, Sensor string
+		Setpoint              float64
+	}
+	if decode(r, &req) != nil {
+		fail(w, 400, "неверный запрос")
+		return
+	}
+	id, err := a.Auto.HeatingZoneSetup(r.Context(), actor(r), req.Segment, req.Zone, req.Sensor, req.Setpoint)
+	if err != nil {
+		devErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]int64{"id": id})
 }
