@@ -164,7 +164,10 @@ func (a *API) zigbeeFree(w http.ResponseWriter, r *http.Request) {
 		case strings.TrimSpace(n.Name) == "":
 			fail(w, 400, "укажите название для «"+n.Property+"»")
 			return
-		case !kinds[n.Kind] || (n.Kind != "sensor" && p.Kind != "relay"):
+		case p.Kind == "trv" && n.Kind != "valve":
+			fail(w, 400, "термоголовка добавляется как «Клапан / радиатор»")
+			return
+		case !kinds[n.Kind] || (n.Kind != "sensor" && p.Kind != "relay" && p.Kind != "trv"):
 			fail(w, 400, "«"+n.Property+"» — только датчик (свойство нельзя переключать)")
 			return
 		case a.Hub.P().Segments[n.Segment] == nil:

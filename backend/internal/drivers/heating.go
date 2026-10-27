@@ -320,6 +320,9 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 		case string:
 			sink(Update{Ref: ref, Value: strings.ToLower(x), Available: true})
 		case float64:
+			if strings.HasSuffix(k, "heating_setpoint") { // thermostatic head used as a valve
+				sink(trvUpdate("z2m:"+rest+"/trv:"+k, x, m["local_temperature"]))
+			}
 			s := strconv.FormatFloat(x, 'f', -1, 64)
 			sink(Update{Ref: ref, Value: s, Num: &x, Available: true,
 				Attrs: map[string]any{"unit_of_measurement": map[string]string{"temperature": "°C", "humidity": "%", "battery": "%",
@@ -609,6 +612,18 @@ func (h *Heating) Command(ctx context.Context, t Target, c Command) error {
 	if name, ok := strings.CutPrefix(t.Ref, "z2m:"); ok { // Zigbee2MQTT: <friendly>/<state property>
 		i := strings.LastIndex(name, "/")
 		dev, prop := name[:i], name[i+1:]
+		if sp, ok := strings.CutPrefix(prop, "trv:"); ok { // thermostatic head: open / close by its setpoint
+			set := map[string]any{sp: trvSetpoint(on)}
+			h.mu.Lock()
+			last := h.cache["zigbee2mqtt/"+dev]
+			h.mu.Unlock()
+			var st map[string]any
+			if on && json.Unmarshal([]byte(last), &st) == nil && st["system_mode"] == "off" {
+				set["system_mode"] = "heat"
+			}
+			b, _ := json.Marshal(set)
+			return h.publish("zigbee2mqtt/"+dev+"/set", string(b))
+		}
 		b, _ := json.Marshal(map[string]string{prop: map[bool]string{true: "ON", false: "OFF"}[on]})
 		return h.publish("zigbee2mqtt/"+dev+"/set", string(b))
 	}

@@ -47,6 +47,15 @@ func zigbeeProps(ex []z2mExpose) []ZigbeeProp {
 	var walk func([]z2mExpose)
 	walk = func(list []z2mExpose) {
 		for _, e := range list {
+			if e.Type == "climate" { // thermostatic radiator head: a valve for SCADA (open = setpoint 30, close = 5)
+				for _, f := range e.Features {
+					if strings.HasSuffix(f.Property, "heating_setpoint") && f.Access&2 != 0 && !seen["trv:"+f.Property] {
+						seen["trv:"+f.Property] = true
+						out = append(out, ZigbeeProp{Property: "trv:" + f.Property, Kind: "trv", Unit: "°C", Settable: true, Title: "термоголовка (как клапан)"})
+						break
+					}
+				}
+			}
 			if len(e.Features) > 0 {
 				walk(e.Features)
 				continue

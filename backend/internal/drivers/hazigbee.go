@@ -149,6 +149,8 @@ func (h *HomeAssistant) ZigbeeStatus() ZigbeeStatus {
 			switch domain {
 			case "switch", "light", "fan":
 				p.Kind, p.Settable = "relay", true
+			case "climate": // thermostatic radiator head: a valve for SCADA
+				p.Kind, p.Settable, p.Ref = "trv", true, "trv:"+e.EntityID
 			case "sensor", "binary_sensor":
 				p.Kind = "sensor"
 			default:
@@ -159,6 +161,9 @@ func (h *HomeAssistant) ZigbeeStatus() ZigbeeStatus {
 				if fn, _ := s.Attributes["friendly_name"].(string); fn != "" {
 					p.Title = fn
 				}
+			}
+			if p.Kind == "trv" {
+				p.Title += " — термоголовка (как клапан)"
 			}
 			zd.Props = append(zd.Props, p)
 		}

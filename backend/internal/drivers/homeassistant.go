@@ -67,6 +67,9 @@ func (h *HomeAssistant) Browse(ctx context.Context) ([]Entity, error) {
 			continue // motion / presence / doors only
 		}
 		out = append(out, Entity{Ref: s.EntityID, Name: name, State: s.State, Kind: kind, Group: domain})
+		if mn, ok := toFloat(s.Attributes["min_temp"]); ok && domain == "climate" && mn < 10 { // a radiator head, not an AC
+			out = append(out, Entity{Ref: "trv:" + s.EntityID, Name: name + " — как клапан", State: s.State, Kind: "valve", Group: "термоголовки"})
+		}
 	}
 	return out, nil
 }
@@ -216,12 +219,12 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 	for _, s := range states {
 		if h.watched(s.EntityID) {
 			seen[s.EntityID] = true
-			sink(s.update())
+			h.emit(sink, &s)
 		}
 	}
 	h.mu.Lock()
 	for r := range h.refs {
-		if !seen[r] {
+		if !seen[strings.TrimPrefix(r, "trv:")] {
 			h.log.Warn("entity not found in HA", "entity", r)
 		}
 	}
@@ -245,7 +248,7 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 				} `json:"data"`
 			}
 			if json.Unmarshal(raw, &ev) == nil && ev.Data.NewState != nil && h.watched(ev.Data.EntityID) {
-				sink(ev.Data.NewState.update())
+				h.emit(sink, ev.Data.NewState)
 			}
 		case <-h.resync:
 			rctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -256,7 +259,7 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 				if json.Unmarshal(res, &list) == nil {
 					for _, s := range list {
 						if h.watched(s.EntityID) {
-							sink(s.update())
+							h.emit(sink, &s)
 						}
 					}
 				}
@@ -275,7 +278,27 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 func (h *HomeAssistant) watched(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.refs[id]
+	return h.refs[id] || h.refs["trv:"+id]
+}
+
+// emit: the entity's update, and the «valve» view of a thermostatic head (ref "trv:<climate entity>").
+func (h *HomeAssistant) emit(sink Sink, s *haState) {
+	h.mu.Lock()
+	plain, trv := h.refs[s.EntityID], h.refs["trv:"+s.EntityID]
+	h.mu.Unlock()
+	if plain {
+		sink(s.update())
+	}
+	if trv {
+		sp, ok := toFloat(s.Attributes["temperature"])
+		u := trvUpdate("trv:"+s.EntityID, sp, s.Attributes["current_temperature"])
+		if !ok || s.State == "unavailable" {
+			u.Value, u.Available = "unavailable", false
+		} else if s.State == "off" {
+			u.Value = "off"
+		}
+		sink(u)
+	}
 }
 
 func (h *HomeAssistant) reader(ctx context.Context, conn *websocket.Conn, events chan<- json.RawMessage) error {
@@ -359,6 +382,21 @@ func (h *HomeAssistant) CallService(ctx context.Context, domain, service string,
 }
 
 func (h *HomeAssistant) Command(ctx context.Context, t Target, c Command) error {
+	if climate, ok := strings.CutPrefix(t.Ref, "trv:"); ok { // thermostatic head as a valve
+		if c.Action != "on" && c.Action != "off" {
+			return fmt.Errorf("термоголовка: только открыть / закрыть")
+		}
+		data := map[string]any{"entity_id": climate, "temperature": trvSetpoint(c.Action == "on")}
+		if c.Action == "on" {
+			data["hvac_mode"] = "heat"
+		}
+		_, err := h.call(ctx, map[string]any{"type": "call_service", "domain": "climate", "service": "set_temperature", "service_data": data})
+		if err != nil && c.Action == "on" { // a head without the «heat» mode
+			delete(data, "hvac_mode")
+			_, err = h.call(ctx, map[string]any{"type": "call_service", "domain": "climate", "service": "set_temperature", "service_data": data})
+		}
+		return err
+	}
 	entity := t.Ref
 	domain := strings.SplitN(entity, ".", 2)[0]
 	var service string

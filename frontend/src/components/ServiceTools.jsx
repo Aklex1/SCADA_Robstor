@@ -45,7 +45,8 @@ function FreeConfig({ driver, dev, onDone }) {
   const [seg, setSeg] = useState("");
   const [zone, setZone] = useState("");
   const [rows, setRows] = useState(() => Object.fromEntries(props.map((p) =>
-    [p.property, { on: p.kind === "relay" || DEFAULT_ON.includes(p.property) || /temperature|humidity/.test(p.property), kind: p.kind, label: "" }])));
+    [p.property, { on: p.kind === "relay" || p.kind === "trv" || DEFAULT_ON.includes(p.property) || /temperature|humidity/.test(p.property),
+      kind: p.kind === "trv" ? "valve" : p.kind, label: "" }])));
   const location = locs.find((l) => l.id === loc);
   const chosen = props.filter((p) => rows[p.property]?.on);
   const set = (prop, patch) => setRows({ ...rows, [prop]: { ...rows[prop], ...patch } });
@@ -90,7 +91,7 @@ function FreeConfig({ driver, dev, onDone }) {
                 ? <select value={rows[p.property].kind} onChange={(e) => set(p.property, { kind: e.target.value })}>
                     {SWITCH_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                   </select>
-                : <span className="muted">датчик</span>}</td>
+                : p.kind === "trv" ? <span>клапан / радиатор</span> : <span className="muted">датчик</span>}</td>
               <td><input disabled={!rows[p.property].on} value={rows[p.property].label} style={{ width: "100%" }}
                 placeholder={rows[p.property].on ? nodeName(p) || "название" : ""} onChange={(e) => set(p.property, { label: e.target.value })} /></td>
             </tr>
