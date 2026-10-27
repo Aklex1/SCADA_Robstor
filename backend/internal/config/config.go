@@ -320,7 +320,27 @@ func BuildWith(path string, overrides []Override, structure []StructOverride) (*
 	for _, s := range segs {
 		sort.SliceStable(s.Nodes, func(i, j int) bool { return s.Nodes[i].Sort < s.Nodes[j].Sort })
 	}
+	noNilLists(p)
 	return p, p.index()
+}
+
+// noNilLists: empty containers go to the UI as [] (a new location without sections was sent as null — black screen).
+func noNilLists(p *Plant) {
+	for _, f := range p.Floors {
+		if f.Locations == nil {
+			f.Locations = []*Location{}
+		}
+		for _, l := range f.Locations {
+			if l.Segments == nil {
+				l.Segments = []*Segment{}
+			}
+			for _, s := range l.Segments {
+				if s.Nodes == nil {
+					s.Nodes = []*Node{}
+				}
+			}
+		}
+	}
 }
 
 // applyStructure edits floors / locations / segments of the raw YAML plant (before expansion).
