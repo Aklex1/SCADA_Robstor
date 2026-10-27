@@ -227,7 +227,7 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
                       )}
                       {n.hidden && <text className="sub" y={-m.R - 6}>скрыт</text>}
                       <text className="label" y={m.R + 17}>{shortName(displayName(user, n), maxChars)}</text>
-                      {isTrv(n) ? <TrvSet n={n} st={st} y={m.R + 33}
+                      {isTrv(n) ? <TrvSet n={n} st={st} y={m.R + 39}
                         ok={!offline && !auto && can(user, "user") && canSys(user, segment.system) && control[segment.full_id]} />
                         : !m.compact && <text className="sub" y={m.R + 32}>{stateRU(n.kind, st, n)}</text>}
                     </g>
@@ -263,9 +263,9 @@ function TrvSet({ n, st, y, ok }) {
   return (
     <g className={"trv-set" + (ok ? "" : " disabled")} transform={`translate(0,${y})`} onPointerDown={stop}>
       <title>{ok ? `Уставка термоголовки ${r.min}…${r.max}°, шаг ${r.step}` : "уставка: «Авто», нет связи или только наблюдение"}</title>
-      <g role="button" onClick={step(-1)}><rect x="-44" y="-12" width="20" height="18" rx="6" /><text x="-34" y="2">−</text></g>
-      <text className="trv-val" x="0" y="2">{sp != null ? `${fmt(sp)}°` : "—"}</text>
-      <g role="button" onClick={step(1)}><rect x="24" y="-12" width="20" height="18" rx="6" /><text x="34" y="2">+</text></g>
+      <g role="button" onClick={step(-1)}><rect x="-58" y="-15" width="30" height="28" rx="8" /><text x="-43" y="5">−</text></g>
+      <text className="trv-val" x="0" y="5">{sp != null ? `${fmt(sp)}°` : "—"}</text>
+      <g role="button" onClick={step(1)}><rect x="28" y="-15" width="30" height="28" rx="8" /><text x="43" y="5">+</text></g>
     </g>
   );
 }
