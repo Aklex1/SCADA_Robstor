@@ -3,7 +3,7 @@
 // come from the segment layout (admin, "Изменить расположение").
 // In edit mode tiles can be dragged (mouse: press+move, touch: long press).
 import React, { useLayoutEffect, useRef, useState } from "react";
-import Glyph, { isOnState, nodeIcon, readOnlyKind, stateRU } from "./Glyph.jsx";
+import Glyph, { isOnState, isTrv, nodeIcon, readOnlyKind, stateRU, trvRange } from "./Glyph.jsx";
 import { can, canSys, displayName, useStore } from "../store.jsx";
 
 const GAP = 12;
@@ -227,7 +227,9 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
                       )}
                       {n.hidden && <text className="sub" y={-m.R - 6}>скрыт</text>}
                       <text className="label" y={m.R + 17}>{shortName(displayName(user, n), maxChars)}</text>
-                      {!m.compact && <text className="sub" y={m.R + 32}>{stateRU(n.kind, st, n)}</text>}
+                      {isTrv(n) ? <TrvSet n={n} st={st} y={m.R + 33}
+                        ok={!offline && !auto && can(user, "user") && canSys(user, segment.system) && control[segment.full_id]} />
+                        : !m.compact && <text className="sub" y={m.R + 32}>{stateRU(n.kind, st, n)}</text>}
                     </g>
                   );
                 })}
@@ -237,5 +239,33 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
         </svg>
       )}
     </div>
+  );
+}
+
+// thermostatic head on the scheme: «− 22° +» under the icon (its own range / step); the value shown at once,
+// the head confirms within a few seconds
+function TrvSet({ n, st, y, ok }) {
+  const { act } = useStore();
+  const [want, setWant] = useState(null);
+  const t = useRef(null);
+  const r = trvRange(st);
+  const sp = want ?? r.sp;
+  const step = (d) => (e) => {
+    e.stopPropagation();
+    if (!ok || sp == null) return;
+    const v = r.clamp(sp + d * r.step);
+    setWant(v);
+    clearTimeout(t.current);
+    t.current = setTimeout(() => { act.command(n.full_id, "set_temperature", v); setTimeout(() => setWant(null), 4000); }, 600);
+  };
+  const stop = (e) => e.stopPropagation();
+  const fmt = (v) => (r.step < 1 ? v.toFixed(1) : String(v));
+  return (
+    <g className={"trv-set" + (ok ? "" : " disabled")} transform={`translate(0,${y})`} onPointerDown={stop}>
+      <title>{ok ? `Уставка термоголовки ${r.min}…${r.max}°, шаг ${r.step}` : "уставка: «Авто», нет связи или только наблюдение"}</title>
+      <g role="button" onClick={step(-1)}><rect x="-44" y="-12" width="20" height="18" rx="6" /><text x="-34" y="2">−</text></g>
+      <text className="trv-val" x="0" y="2">{sp != null ? `${fmt(sp)}°` : "—"}</text>
+      <g role="button" onClick={step(1)}><rect x="24" y="-12" width="20" height="18" rx="6" /><text x="34" y="2">+</text></g>
+    </g>
   );
 }

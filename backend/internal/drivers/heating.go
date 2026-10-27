@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,6 +78,9 @@ type z2mExpose struct {
 	Unit     string      `json:"unit"`
 	Access   int         `json:"access"`
 	Features []z2mExpose `json:"features"`
+	ValueMin *float64    `json:"value_min"`
+	ValueMax *float64    `json:"value_max"`
+	Step     *float64    `json:"value_step"`
 }
 
 type z2mDevice struct {
@@ -321,7 +325,7 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 			sink(Update{Ref: ref, Value: strings.ToLower(x), Available: true})
 		case float64:
 			if strings.HasSuffix(k, "heating_setpoint") { // thermostatic head used as a valve
-				sink(trvUpdate("z2m:"+rest+"/trv:"+k, x, m["local_temperature"]))
+				sink(trvUpdate("z2m:"+rest+"/trv:"+k, x, m["local_temperature"], h.trvRange(rest, k)))
 			}
 			s := strconv.FormatFloat(x, 'f', -1, 64)
 			sink(Update{Ref: ref, Value: s, Num: &x, Available: true,
@@ -601,6 +605,9 @@ func (h *Heating) Command(ctx context.Context, t Target, c Command) error {
 	if strings.HasPrefix(t.Ref, "vfd:") {
 		return h.vfdCommand(t.Ref, c)
 	}
+	if i := strings.Index(t.Ref, "/trv:"); strings.HasPrefix(t.Ref, "z2m:") && i > 0 {
+		return h.trvCommand(t.Ref[len("z2m:"):i], t.Ref[i+len("/trv:"):], c)
+	}
 	var on bool
 	switch c.Action {
 	case "on":
@@ -612,20 +619,63 @@ func (h *Heating) Command(ctx context.Context, t Target, c Command) error {
 	if name, ok := strings.CutPrefix(t.Ref, "z2m:"); ok { // Zigbee2MQTT: <friendly>/<state property>
 		i := strings.LastIndex(name, "/")
 		dev, prop := name[:i], name[i+1:]
-		if sp, ok := strings.CutPrefix(prop, "trv:"); ok { // thermostatic head: open / close by its setpoint
-			set := map[string]any{sp: trvSetpoint(on)}
-			h.mu.Lock()
-			last := h.cache["zigbee2mqtt/"+dev]
-			h.mu.Unlock()
-			var st map[string]any
-			if on && json.Unmarshal([]byte(last), &st) == nil && st["system_mode"] == "off" {
-				set["system_mode"] = "heat"
-			}
-			b, _ := json.Marshal(set)
-			return h.publish("zigbee2mqtt/"+dev+"/set", string(b))
-		}
 		b, _ := json.Marshal(map[string]string{prop: map[bool]string{true: "ON", false: "OFF"}[on]})
 		return h.publish("zigbee2mqtt/"+dev+"/set", string(b))
 	}
 	return h.publish("heating/"+t.Ref+"/set", map[bool]string{true: "ON", false: "OFF"}[on])
+}
+
+// trvRange: the setpoint range of a head from its Zigbee2MQTT definition.
+func (h *Heating) trvRange(dev, prop string) trvRange {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var r trvRange
+	var walk func([]z2mExpose)
+	walk = func(list []z2mExpose) {
+		for _, e := range list {
+			if e.Property == prop && e.ValueMin != nil && e.ValueMax != nil {
+				r.min, r.max = *e.ValueMin, *e.ValueMax
+				if e.Step != nil {
+					r.step = *e.Step
+				}
+			}
+			walk(e.Features)
+		}
+	}
+	for _, d := range h.devices {
+		if d.Name == dev && d.Def != nil {
+			walk(d.Def.Exposes)
+		}
+	}
+	return r
+}
+
+// trvCommand: a thermostatic head — open / close (setpoint 30 / 5) or an exact setpoint (within its range).
+func (h *Heating) trvCommand(dev, sp string, c Command) error {
+	var v float64
+	switch c.Action {
+	case "on", "off":
+		v = trvSetpoint(c.Action == "on")
+	case "set_temperature":
+		x, ok := toFloat(c.Value)
+		if !ok {
+			return fmt.Errorf("термоголовка: нужна температура")
+		}
+		v = x
+	default:
+		return fmt.Errorf("термоголовка: команда %q не поддерживается", c.Action)
+	}
+	if r := h.trvRange(dev, sp); r.max > r.min {
+		v = math.Max(r.min, math.Min(r.max, v))
+	}
+	set := map[string]any{sp: v}
+	h.mu.Lock()
+	last := h.cache["zigbee2mqtt/"+dev]
+	h.mu.Unlock()
+	var st map[string]any
+	if v > trvClose && json.Unmarshal([]byte(last), &st) == nil && st["system_mode"] == "off" {
+		set["system_mode"] = "heat"
+	}
+	b, _ := json.Marshal(set)
+	return h.publish("zigbee2mqtt/"+dev+"/set", string(b))
 }

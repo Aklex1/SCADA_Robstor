@@ -182,6 +182,16 @@ function Thermo() {
 export const VALVE_ICONS = [["radiator", "радиатор"], ["trv", "термоголовка"], ["floor", "тёплый пол"]];
 export const nodeIcon = (n) => n.icon || (n.kind !== "valve" ? "" : /(^|\/)trv:/.test(n.ref || "") ? "trv" : "radiator");
 
+// Zigbee thermostatic head (its own setpoint, range and step from the device)
+export const isTrv = (n) => n?.kind === "valve" && /(^|\/)trv:/.test(n.ref || "");
+export const trvRange = (st) => {
+  const a = st?.attrs || {};
+  const step = Number(a.target_temp_step) || 0.5;
+  const min = a.min_temp != null ? Number(a.min_temp) : 5, max = a.max_temp != null ? Number(a.max_temp) : 30;
+  const clamp = (v) => Math.min(max, Math.max(min, Math.round(v / step) * step));
+  return { min, max, step, clamp, sp: a.temperature != null ? Number(a.temperature) : null };
+};
+
 export default function Glyph({ kind, value, on, level, icon }) {
   if (kind === "valve" && icon === "trv") return <Trv on={on} />;
   if (kind === "valve" && icon === "floor") return <FloorHeat on={on} />;

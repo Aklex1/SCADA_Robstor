@@ -291,7 +291,11 @@ func (h *HomeAssistant) emit(sink Sink, s *haState) {
 	}
 	if trv {
 		sp, ok := toFloat(s.Attributes["temperature"])
-		u := trvUpdate("trv:"+s.EntityID, sp, s.Attributes["current_temperature"])
+		var r trvRange
+		r.min, _ = toFloat(s.Attributes["min_temp"])
+		r.max, _ = toFloat(s.Attributes["max_temp"])
+		r.step, _ = toFloat(s.Attributes["target_temp_step"])
+		u := trvUpdate("trv:"+s.EntityID, sp, s.Attributes["current_temperature"], r)
 		if !ok || s.State == "unavailable" {
 			u.Value, u.Available = "unavailable", false
 		} else if s.State == "off" {
@@ -383,11 +387,20 @@ func (h *HomeAssistant) CallService(ctx context.Context, domain, service string,
 
 func (h *HomeAssistant) Command(ctx context.Context, t Target, c Command) error {
 	if climate, ok := strings.CutPrefix(t.Ref, "trv:"); ok { // thermostatic head as a valve
-		if c.Action != "on" && c.Action != "off" {
-			return fmt.Errorf("термоголовка: только открыть / закрыть")
+		data := map[string]any{"entity_id": climate}
+		switch c.Action {
+		case "on", "off":
+			data["temperature"] = trvSetpoint(c.Action == "on")
+		case "set_temperature":
+			v, ok := toFloat(c.Value)
+			if !ok {
+				return fmt.Errorf("термоголовка: нужна температура")
+			}
+			data["temperature"] = v
+		default:
+			return fmt.Errorf("термоголовка: команда %q не поддерживается", c.Action)
 		}
-		data := map[string]any{"entity_id": climate, "temperature": trvSetpoint(c.Action == "on")}
-		if c.Action == "on" {
+		if v, _ := toFloat(data["temperature"]); v > trvClose {
 			data["hvac_mode"] = "heat"
 		}
 		_, err := h.call(ctx, map[string]any{"type": "call_service", "domain": "climate", "service": "set_temperature", "service_data": data})

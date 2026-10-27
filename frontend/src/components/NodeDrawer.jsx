@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, daysLabel, DAYS, PRESETS } from "../api.js";
 import { can, canSys, coolBan, COOL_BAN_MSG, displayName, SYSTEMS_RU, useStore } from "../store.jsx";
 import ModeSwitch from "./ModeSwitch.jsx";
-import Glyph, { VALVE_ICONS, isOnState, nodeIcon, readOnlyKind, stateRU } from "./Glyph.jsx";
+import Glyph, { VALVE_ICONS, isOnState, isTrv, nodeIcon, readOnlyKind, stateRU, trvRange } from "./Glyph.jsx";
 import { VfdResetButton, vfdResetNode } from "./ServiceTools.jsx";
 
 const KIND_RU = { light: "Освещение", relay: "Реле", fan: "Вентилятор", valve: "Клапан", vent: "Вентиляция",
@@ -226,6 +226,24 @@ function Controls({ node, st, disabled }) {
         </button>))}</div>;
     }
     default: {
+      if (isTrv(node)) {
+        const r = trvRange(st);
+        return <div style={{ display: "grid", gap: 10 }}>
+          <div className="row">
+            <button className={on ? "on" : ""} disabled={disabled} onClick={() => c("on")} title={`уставка ${r.clamp(30)}°`}>Открыть</button>
+            <button className={!on && st?.value === "off" ? "danger" : ""} disabled={disabled} onClick={() => c("off")} title={`уставка ${r.clamp(5)}°`}>Закрыть</button>
+          </div>
+          <div className="row">
+            <span className="muted">Уставка</span>
+            <button disabled={disabled || r.sp == null || r.sp <= r.min} onClick={() => c("set_temperature", r.clamp(r.sp - r.step))}>−</button>
+            <b style={{ minWidth: 60, textAlign: "center" }}>{r.sp != null ? `${r.sp}°` : "—"}</b>
+            <button disabled={disabled || r.sp == null || r.sp >= r.max} onClick={() => c("set_temperature", r.clamp(r.sp + r.step))}>+</button>
+            <span className="muted" style={{ fontSize: 12 }}>диапазон {r.min}…{r.max}°, шаг {r.step}</span>
+          </div>
+          {st?.attrs?.current_temperature != null && <div className="muted">У радиатора: {st.attrs.current_temperature}°</div>}
+          <div className="muted" style={{ fontSize: 12 }}>В «Авто» термоголовкой управляет сценарий зоны: открывает (уставка {r.clamp(30)}°) или закрывает ({r.clamp(5)}°) по датчику помещения.</div>
+        </div>;
+      }
       const vfd = node.kind === "fan" ? vfdOf(node) : null;
       return <div style={{ display: "grid", gap: 12 }}>
         {vfd && st?.attrs?.vfd_fault && <div className="err">Авария ПЧ{st.attrs.fault_code ? ` — код ${st.attrs.fault_code}` : ""}. Нажмите «Сброс аварий ПЧ»; при пуске SCADA сбрасывает аварию сама (до 2 попыток).</div>}
