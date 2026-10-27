@@ -228,7 +228,7 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
                       {n.hidden && <text className="sub" y={-m.R - 6}>скрыт</text>}
                       <text className="label" y={m.R + 17}>{shortName(displayName(user, n), maxChars)}</text>
                       {isTrv(n) ? <TrvSet n={n} st={st} y={m.R + 39}
-                        ok={!offline && !auto && can(user, "user") && canSys(user, segment.system) && control[segment.full_id]} />
+                        ok={!offline && !auto && can(user, "user") && canSys(user, n.system) && control[n.segment]} />
                         : !m.compact && <text className="sub" y={m.R + 32}>{stateRU(n.kind, st, n)}</text>}
                     </g>
                   );
