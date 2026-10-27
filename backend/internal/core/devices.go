@@ -29,6 +29,8 @@ var validKinds = map[string]bool{"light": true, "relay": true, "fan": true, "val
 
 var ErrBadRequest = errors.New("неверные параметры")
 
+var validIcons = map[string]bool{"": true, "radiator": true, "trv": true, "floor": true}
+
 // Load builds the initial snapshot (plant.yaml + overrides from the DB).
 func (d *Devices) Load(ctx context.Context) (*config.Plant, error) {
 	ovs, err := d.hub.Store.Overrides(ctx)
@@ -86,7 +88,7 @@ func (d *Devices) rebuild(ctx context.Context) error {
 func overrideOf(n *config.Node) config.Override {
 	return config.Override{FullID: n.FullID, Source: n.Source, Segment: n.Segment, Zone: n.Zone, Name: n.Name,
 		Kind: n.Kind, Driver: n.Driver, Ref: n.Ref, Actions: n.Actions, Speed: n.Speed, Unit: n.Unit,
-		Hidden: n.Hidden, Sort: n.Sort, Runtime: boolp(!n.NoRuntime), Alarm: n.Alarm}
+		Hidden: n.Hidden, Sort: n.Sort, Runtime: boolp(!n.NoRuntime), Alarm: n.Alarm, Icon: n.Icon}
 }
 
 func boolp(b bool) *bool { return &b }
@@ -109,6 +111,7 @@ type DeviceSpec struct {
 	Alarm   *config.AlarmSpec `json:"alarm"`
 	Runtime *bool             `json:"runtime"`
 	Hidden  *bool             `json:"hidden"`
+	Icon    *string           `json:"icon"`
 }
 
 // Add creates a user device.
@@ -155,6 +158,9 @@ func (d *Devices) Add(ctx context.Context, a Actor, s DeviceSpec) (string, error
 	o := config.Override{FullID: id, Source: "user", Segment: s.Segment, Zone: strings.TrimSpace(s.Zone), Name: s.Name,
 		Kind: s.Kind, Driver: s.Driver, Ref: s.Ref, Actions: s.Actions, Speed: s.Speed, Unit: s.Unit, Alarm: s.Alarm,
 		Runtime: s.Runtime, Sort: maxSort + 10}
+	if s.Icon != nil && *s.Icon != "" && validIcons[*s.Icon] {
+		o.Icon = *s.Icon
+	}
 	if err := d.hub.Store.SaveOverride(ctx, o, a.User); err != nil {
 		return "", err
 	}
@@ -201,6 +207,13 @@ func (d *Devices) Update(ctx context.Context, a Actor, id string, s DeviceSpec) 
 	}
 	if s.Runtime != nil {
 		o.Runtime = s.Runtime
+	}
+	if s.Icon != nil && *s.Icon != n.Icon && validIcons[*s.Icon] {
+		o.Icon = *s.Icon
+		if o.Icon == "" {
+			o.Icon = "auto"
+		}
+		changes = append(changes, "иконка "+map[string]string{"": "по типу", "radiator": "радиатор", "trv": "термоголовка", "floor": "тёплый пол"}[*s.Icon])
 	}
 	if s.Hidden != nil && *s.Hidden != n.Hidden {
 		o.Hidden = *s.Hidden

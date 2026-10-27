@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, daysLabel, DAYS, PRESETS } from "../api.js";
 import { can, canSys, coolBan, COOL_BAN_MSG, displayName, SYSTEMS_RU, useStore } from "../store.jsx";
 import ModeSwitch from "./ModeSwitch.jsx";
-import { isOnState, readOnlyKind, stateRU } from "./Glyph.jsx";
+import Glyph, { VALVE_ICONS, isOnState, nodeIcon, readOnlyKind, stateRU } from "./Glyph.jsx";
 import { VfdResetButton, vfdResetNode } from "./ServiceTools.jsx";
 
 const KIND_RU = { light: "Освещение", relay: "Реле", fan: "Вентилятор", valve: "Клапан", vent: "Вентиляция",
@@ -362,6 +362,18 @@ function AdminDevice({ node, onClose }) {
           <input list={"zones-" + node.segment} value={zone} placeholder="без зоны" onChange={(e) => setZone(e.target.value)} style={{ flex: 1 }} />
           <datalist id={"zones-" + node.segment}>{zones.map((z) => <option key={z} value={z} />)}</datalist>
         </div>
+        {node.kind === "valve" && (
+          <div className="row">
+            <span className="muted" style={{ width: 80 }}>Иконка</span>
+            {VALVE_ICONS.map(([k, t]) => (
+              <button key={k} className={"icon-pick" + (nodeIcon(node) === k ? " sel" : "")} title={t}
+                onClick={() => nodeIcon(node) !== k && act.updateDevice(node.full_id, { name: node.name, zone: node.zone || "", icon: k })}>
+                <svg viewBox="-20 -20 40 40" width="34" height="34"><Glyph kind="valve" icon={k} /></svg>
+                <span>{t}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="row">
           <button className="primary" disabled={!dirty || !name.trim()} onClick={() => act.updateDevice(node.full_id, { name: name.trim(), zone: zone.trim() })}>Сохранить</button>
           <button onClick={() => act.updateDevice(node.full_id, { name: node.name, zone: node.zone || "", hidden: !node.hidden })}>

@@ -32,6 +32,38 @@ function Radiator({ on }) {
   );
 }
 
+// rising heat waves (radiator, thermostatic head, floor heating)
+const HeatWaves = ({ xs, y }) => xs.map((x, i) => (
+  <path key={x} className="glyph heat" d={`M${x} ${y} q 3 -3 0 -6 q -3 -3 0 -6`} opacity="0">
+    <animateTransform attributeName="transform" type="translate" values="0 4; 0 -5" dur="1.6s" begin={`${-i * 0.55}s`} repeatCount="indefinite" />
+    <animate attributeName="opacity" values="0;1;0" dur="1.6s" begin={`${-i * 0.55}s`} repeatCount="indefinite" />
+  </path>
+));
+
+// thermostatic radiator head on its valve: ribbed knob, neck, pipe
+function Trv({ on }) {
+  return (
+    <g>
+      <rect className="glyph" x="-7" y="-15" width="14" height="17" rx="4" />
+      {[-3, 0, 3].map((x) => <line key={x} className="glyph" x1={x} y1="-11" x2={x} y2="-2" />)}
+      <rect className="glyph" x="-3.5" y="2" width="7" height="4" rx="1" />
+      <rect className="glyph" x="-15" y="6" width="30" height="8" rx="2" />
+      {on && <HeatWaves xs={[-12, 12]} y={-1} />}
+    </g>
+  );
+}
+
+// floor heating: serpentine pipe under the floor line
+function FloorHeat({ on }) {
+  return (
+    <g>
+      <path className="glyph" d="M-13 -4 H8 a4 4 0 0 1 0 8 H-8 a4 4 0 0 0 0 8 H13" />
+      <line className="glyph" x1="-16" y1="-9" x2="16" y2="-9" />
+      {on && <HeatWaves xs={[-8, 0, 8]} y={-11} />}
+    </g>
+  );
+}
+
 function Bulb({ on }) {
   return (
     <g>
@@ -146,7 +178,13 @@ function Thermo() {
   );
 }
 
-export default function Glyph({ kind, value, on, level }) {
+// icon variants of a kind (node.icon); a Zigbee thermostatic head (ref …trv:…) is drawn as a head by default
+export const VALVE_ICONS = [["radiator", "радиатор"], ["trv", "термоголовка"], ["floor", "тёплый пол"]];
+export const nodeIcon = (n) => n.icon || (n.kind !== "valve" ? "" : /(^|\/)trv:/.test(n.ref || "") ? "trv" : "radiator");
+
+export default function Glyph({ kind, value, on, level, icon }) {
+  if (kind === "valve" && icon === "trv") return <Trv on={on} />;
+  if (kind === "valve" && icon === "floor") return <FloorHeat on={on} />;
   switch (kind) {
     case "preset": return <Speed level={level} on={on} />;
     case "power": return <Plug on={on} />;

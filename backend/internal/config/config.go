@@ -138,7 +138,9 @@ type Node struct {
 	// Invert: an on/off signal wired the other way round (e.g. a monitor on the NC contact of the intermediate relay)
 	Invert bool `yaml:"invert" json:"invert,omitempty"`
 	// Z2M: Zigbee2MQTT friendly name of a device seen through Home Assistant (to ask it for its state)
-	Z2M  string `yaml:"z2m" json:"z2m,omitempty"`
+	Z2M string `yaml:"z2m" json:"z2m,omitempty"`
+	// Icon: the scheme icon when the kind has variants (valve: radiator | trv | floor); empty = by kind
+	Icon string `yaml:"icon" json:"icon,omitempty"`
 	Unit string `yaml:"unit" json:"unit,omitempty"`
 	// kind "preset": a button that selects Option on the selector Ref (e.g. VFD frequency); Level = 1..4 for the icon
 	Option string `yaml:"option" json:"option,omitempty"`
@@ -195,6 +197,7 @@ type Override struct {
 	Actions map[string]string `json:"actions,omitempty"`
 	Speed   bool              `json:"speed,omitempty"`
 	Unit    string            `json:"unit,omitempty"`
+	Icon    string            `json:"icon,omitempty"` // "auto" = back to the kind's icon
 	Alarm   *AlarmSpec        `json:"alarm,omitempty"`
 	Runtime *bool             `json:"runtime,omitempty"`
 	Hidden  bool              `json:"hidden"`
@@ -284,6 +287,9 @@ func BuildWith(path string, overrides []Override, structure []StructOverride) (*
 			n.Kind = o.Kind
 		}
 		n.Zone, n.Hidden, n.Sort = o.Zone, o.Hidden, o.Sort
+		if o.Icon != "" {
+			n.Icon = strings.TrimPrefix(o.Icon, "auto")
+		}
 		if o.Alarm != nil {
 			n.Alarm = o.Alarm
 			if o.Alarm.Severity == "" && o.Alarm.When == "" && o.Alarm.Above == nil && o.Alarm.Below == nil {
