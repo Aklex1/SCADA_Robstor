@@ -189,6 +189,8 @@ export default function ControllersPage() {
                     <button onClick={() => setSvc({ kind: "rs485", driver: c.id })} title="Тест линии RS-485 и связи с ПЧ">RS-485</button>
                     <button onClick={() => setSvc({ kind: "ssh", ctrl: c })} title="SSH-доступ SCADA (для полного бэкапа и замены)">SSH</button>
                   </>}
+                  {c.type === "ha" && c.enabled && <button onClick={() => setSvc({ kind: "zigbee", driver: c.id })}
+                    title="Сопряжение Zigbee-устройств (Zigbee2MQTT в Home Assistant) и добавление их в SCADA">Zigbee</button>}
                   {c.type === "modbus" && c.enabled && <button onClick={() => setSvc({ kind: "relays", ctrl: c })}
                     title="Реле на линии RS-485: адрес, проверка, добавление в SCADA">RS-485 реле</button>}
                   {(c.type === "jethub_mqtt" || c.type === "ha") && <button className="danger" onClick={() => setSvc({ kind: "replace", ctrl: c })}

@@ -185,7 +185,7 @@ func (a *API) zigbeeFree(w http.ResponseWriter, r *http.Request) {
 			unit = props[n.Property].Unit
 		}
 		id, err := a.Devices.Add(r.Context(), actor(r), core.DeviceSpec{Segment: n.Segment, Zone: strings.TrimSpace(n.Zone), Name: strings.TrimSpace(n.Name),
-			Kind: n.Kind, Driver: name, Ref: "z2m:" + req.Name + "/" + n.Property, Unit: unit})
+			Kind: n.Kind, Driver: name, Ref: zbRef(props[n.Property], req.Name), Unit: unit})
 		if err != nil {
 			fail(w, 400, fmt.Sprintf("«%s»: %v (добавлено раньше: %d)", n.Name, err, len(added)))
 			return
@@ -238,4 +238,12 @@ func (a *API) modbusTest(w http.ResponseWriter, r *http.Request) {
 	a.Hub.Journal(r.Context(), store.JournalEntry{Category: "config", Username: actor(r).User, Source: "ui",
 		Message: "RS-485 " + a.Hub.DriverTitle(name) + ": тест линии"})
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// zbRef: the SCADA ref of a Zigbee property (JetHub: z2m:<name>/<property>; Home Assistant: its entity id).
+func zbRef(p drivers.ZigbeeProp, name string) string {
+	if p.Ref != "" {
+		return p.Ref
+	}
+	return "z2m:" + name + "/" + p.Property
 }

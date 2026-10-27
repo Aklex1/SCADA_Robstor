@@ -33,6 +33,8 @@ type ZigbeeProp struct {
 	Kind     string `json:"kind"` // suggested: relay (switchable state) | sensor
 	Unit     string `json:"unit,omitempty"`
 	Settable bool   `json:"settable"`
+	Ref      string `json:"ref,omitempty"`   // SCADA ref when it is not z2m:<name>/<property> (Home Assistant: the entity id)
+	Title    string `json:"title,omitempty"` // human name of the property (Home Assistant entity name)
 }
 
 // service properties of every device: not offered as SCADA nodes

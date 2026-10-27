@@ -45,11 +45,11 @@ function FreeConfig({ driver, dev, onDone }) {
   const [seg, setSeg] = useState("");
   const [zone, setZone] = useState("");
   const [rows, setRows] = useState(() => Object.fromEntries(props.map((p) =>
-    [p.property, { on: p.kind === "relay" || DEFAULT_ON.includes(p.property), kind: p.kind, label: "" }])));
+    [p.property, { on: p.kind === "relay" || DEFAULT_ON.includes(p.property) || /temperature|humidity/.test(p.property), kind: p.kind, label: "" }])));
   const location = locs.find((l) => l.id === loc);
   const chosen = props.filter((p) => rows[p.property]?.on);
   const set = (prop, patch) => setRows({ ...rows, [prop]: { ...rows[prop], ...patch } });
-  const nodeName = (p) => rows[p.property].label.trim() || (chosen.length > 1 ? `${title.trim()} — ${propRU(p.property)}` : title.trim());
+  const nodeName = (p) => rows[p.property].label.trim() || (chosen.length > 1 ? `${title.trim()} — ${p.title || propRU(p.property)}` : title.trim());
   const save = async () => {
     const nodes = chosen.map((p) => ({ property: p.property, kind: rows[p.property].kind, name: nodeName(p), segment: seg, zone, unit: p.unit || "" }));
     try {
@@ -85,7 +85,7 @@ function FreeConfig({ driver, dev, onDone }) {
           {props.map((p) => (
             <tr key={p.property}>
               <td><input type="checkbox" checked={rows[p.property].on} onChange={(e) => set(p.property, { on: e.target.checked })} /></td>
-              <td>{propRU(p.property)} <span className="muted mono" style={{ fontSize: 11 }}>{p.property}{p.unit ? `, ${p.unit}` : ""}</span></td>
+              <td>{p.title || propRU(p.property)} <span className="muted mono" style={{ fontSize: 11 }}>{p.property}{p.unit ? `, ${p.unit}` : ""}</span></td>
               <td>{p.kind === "relay"
                 ? <select value={rows[p.property].kind} onChange={(e) => set(p.property, { kind: e.target.value })}>
                     {SWITCH_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
@@ -107,7 +107,7 @@ function FreeConfig({ driver, dev, onDone }) {
 
 export function ZigbeeWindow({ driver, onClose }) {
   const { toast } = useStore();
-  const [d, err] = usePoll(`/api/zigbee/${encodeURIComponent(driver)}`);
+  const [d, err] = usePoll(`/api/zigbee/${encodeURIComponent(driver)}`, driver.startsWith("ha:") ? 4000 : 2000);
   const [pick, setPick] = useState({});
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
