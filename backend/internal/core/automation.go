@@ -826,7 +826,11 @@ func (e *Engine) allOff(ctx context.Context, a *Automation) {
 			case "preset": // a speed button cannot be "switched off" — the unit itself is
 				continue
 			case "select":
-				if off := str(a.Params, "off_option", ""); off != "" {
+				def := ""
+				if a.Type == "steps" {
+					def = "Выкл" // the steps scenario's own default (runSteps)
+				}
+				if off := str(a.Params, "off_option", def); off != "" {
 					if _, st, ok := e.canCommand(id); ok && st.Value != off {
 						e.command(ctx, id, drivers.Command{Action: "select", Value: off}, "вне окна")
 					}
