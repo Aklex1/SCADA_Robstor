@@ -28,6 +28,12 @@ type HomeAssistant struct {
 	nextID  atomic.Int64
 	pending map[int64]chan wsResult
 	resync  chan struct{}
+
+	// battery of a watched entity's device (Zigbee sensors, thermostatic heads): attribute "battery" of its updates
+	battOf  map[string]string   // watched entity -> battery sensor of the same HA device
+	battFor map[string][]string // battery sensor -> watched entities
+	battVal map[string]float64  // battery sensor -> level, %
+	last    map[string]haState  // watched entity -> last state (re-sent when the battery changes)
 }
 
 // Resync re-sends current states of watched entities (new devices added at runtime).
@@ -85,7 +91,8 @@ type wsResult struct {
 
 func NewHomeAssistant(name, url, token string, log *slog.Logger) *HomeAssistant {
 	return &HomeAssistant{name: name, url: strings.TrimRight(url, "/"), token: token,
-		log: log.With("driver", "ha:"+name), refs: map[string]bool{}, pending: map[int64]chan wsResult{}, resync: make(chan struct{}, 1)}
+		log: log.With("driver", "ha:"+name), refs: map[string]bool{}, pending: map[int64]chan wsResult{}, resync: make(chan struct{}, 1),
+		battOf: map[string]string{}, battFor: map[string][]string{}, battVal: map[string]float64{}, last: map[string]haState{}}
 }
 
 func (h *HomeAssistant) Name() string { return "ha:" + h.name }
@@ -215,6 +222,7 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 	if err := json.Unmarshal(res, &states); err != nil {
 		return err
 	}
+	h.batteries(ctx, states)
 	seen := map[string]bool{}
 	for _, s := range states {
 		if h.watched(s.EntityID) {
@@ -247,7 +255,7 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 					NewState *haState `json:"new_state"`
 				} `json:"data"`
 			}
-			if json.Unmarshal(raw, &ev) == nil && ev.Data.NewState != nil && h.watched(ev.Data.EntityID) {
+			if json.Unmarshal(raw, &ev) == nil && ev.Data.NewState != nil && (h.watched(ev.Data.EntityID) || h.isBattery(ev.Data.EntityID)) {
 				h.emit(sink, ev.Data.NewState)
 			}
 		case <-h.resync:
@@ -257,6 +265,7 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 			if err == nil {
 				var list []haState
 				if json.Unmarshal(res, &list) == nil {
+					h.batteries(ctx, list)
 					for _, s := range list {
 						if h.watched(s.EntityID) {
 							h.emit(sink, &s)
@@ -275,6 +284,55 @@ func (h *HomeAssistant) session(ctx context.Context, sink Sink, online func(bool
 	}
 }
 
+func (h *HomeAssistant) isBattery(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.battFor[id]
+	return ok
+}
+
+// batteries: the battery sensor (device_class battery, %) of each watched entity's HA device.
+func (h *HomeAssistant) batteries(ctx context.Context, states []haState) {
+	res, err := h.call(ctx, map[string]any{"type": "config/entity_registry/list"})
+	if err != nil {
+		return
+	}
+	var ents []haEntity
+	if json.Unmarshal(res, &ents) != nil {
+		return
+	}
+	isBatt := map[string]bool{}
+	for _, s := range states {
+		if dc, _ := s.Attributes["device_class"].(string); dc == "battery" && strings.HasPrefix(s.EntityID, "sensor.") {
+			isBatt[s.EntityID] = true
+		}
+	}
+	byDev := map[string]string{}
+	for _, e := range ents {
+		if e.DeviceID != "" && isBatt[e.EntityID] && e.DisabledBy == nil {
+			byDev[e.DeviceID] = e.EntityID
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.battOf, h.battFor = map[string]string{}, map[string][]string{}
+	for _, e := range ents {
+		b := byDev[e.DeviceID]
+		if e.DeviceID == "" || b == "" || !(h.refs[e.EntityID] || h.refs["trv:"+e.EntityID]) {
+			continue
+		}
+		h.battOf[e.EntityID] = b
+		h.battFor[b] = append(h.battFor[b], e.EntityID)
+	}
+	for _, s := range states { // initial levels
+		if _, ok := h.battFor[s.EntityID]; ok {
+			if v := parseNum(s.State); v != nil {
+				h.battVal[s.EntityID] = *v
+			}
+		}
+	}
+}
+
 func (h *HomeAssistant) watched(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -285,9 +343,33 @@ func (h *HomeAssistant) watched(id string) bool {
 func (h *HomeAssistant) emit(sink Sink, s *haState) {
 	h.mu.Lock()
 	plain, trv := h.refs[s.EntityID], h.refs["trv:"+s.EntityID]
+	var deps []haState
+	if list, ok := h.battFor[s.EntityID]; ok { // a battery sensor: store the level, re-send its device's entities
+		if v := parseNum(s.State); v != nil {
+			h.battVal[s.EntityID] = *v
+		} else {
+			delete(h.battVal, s.EntityID)
+		}
+		for _, id := range list {
+			if l, ok := h.last[id]; ok && id != s.EntityID {
+				deps = append(deps, l)
+			}
+		}
+	}
+	batt, hasBatt := h.battVal[h.battOf[s.EntityID]]
+	if plain || trv {
+		h.last[s.EntityID] = *s
+	}
 	h.mu.Unlock()
+	for i := range deps {
+		h.emit(sink, &deps[i])
+	}
 	if plain {
-		sink(s.update())
+		u := s.update()
+		if hasBatt {
+			u.Attrs["battery"] = batt
+		}
+		sink(u)
 	}
 	if trv {
 		sp, ok := toFloat(s.Attributes["temperature"])
@@ -300,6 +382,9 @@ func (h *HomeAssistant) emit(sink Sink, s *haState) {
 			u.Value, u.Available = "unavailable", false
 		} else if s.State == "off" {
 			u.Value = "off"
+		}
+		if hasBatt {
+			u.Attrs["battery"] = batt
 		}
 		sink(u)
 	}

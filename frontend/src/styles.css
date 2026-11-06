@@ -702,3 +702,7 @@ button.banned { opacity: .55; }
 .trv-set g[role=button] { cursor: pointer; }
 .trv-set g[role=button]:hover rect { stroke: var(--blue); }
 .trv-set.disabled g[role=button] { opacity: .35; cursor: default; }
+
+/* battery of the zone sensor / thermostatic heads on a scenario card */
+.batt { display: grid; gap: 2px; font-size: 11px; line-height: 1.35; }
+.batt-low { color: var(--yellow); }

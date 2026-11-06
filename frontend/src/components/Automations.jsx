@@ -54,6 +54,34 @@ export function Stepper({ value, onChange, step = 0.5, disabled, unit = "°" }) 
 
 // ---------------------------------------------------------------- location cards
 
+// battery of the zone's temperature sensor and of its thermostatic heads (attribute "battery", %)
+const BATT_LOW = 20;
+function batteryInfo(a, nodes, states) {
+  const list = [];
+  const sensor = a.inputs?.temp || a.inputs?.value;
+  if (sensor && nodes[sensor]) list.push({ n: nodes[sensor], trv: false });
+  for (const id of a.outputs?.valves || []) if (nodes[id]) list.push({ n: nodes[id], trv: (nodes[id].ref || "").includes("trv:") });
+  return list.map((x) => ({ ...x, b: states[x.n.full_id]?.attrs?.battery })).filter((x) => typeof x.b === "number");
+}
+
+function Battery({ a }) {
+  const { nodes, states } = useStore();
+  const list = batteryInfo(a, nodes, states);
+  if (!list.length) return null;
+  const low = list.filter((x) => x.b < BATT_LOW);
+  return (
+    <div className="batt">
+      <span className="muted">🔋 {list.map((x) => `${x.trv ? x.n.name : "датчик"} ${Math.round(x.b)} %`).join(" · ")}</span>
+      {low.map((x) => (
+        <span key={x.n.full_id} className="batt-low">
+          {x.trv ? `Зарядите аккумуляторы термоголовки «${x.n.name}» (${Math.round(x.b)} %)`
+            : `Замените батарейку датчика температуры «${x.n.name}» (${Math.round(x.b)} %)`}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Card({ a, td }) {
   const { user, modes, act, nodes, season } = useStore();
   const ban = a.type === "ac" ? (a.outputs?.climate || []).map((id) => coolBan(season, id)).find(Boolean) : null;
@@ -102,6 +130,7 @@ function Card({ a, td }) {
       </div>
       {st.warning && <span className="muted" style={{ fontSize: 12 }}>{st.warning}</span>}
       {ban && <span className={"ac-ban" + (ban.active ? " on" : "")}>{ban.text}</span>}
+      {(a.type === "heating_zone" || a.type === "ac") && <Battery a={a} />}
     </div>
   );
 }

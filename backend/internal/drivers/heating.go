@@ -252,8 +252,21 @@ func (h *Heating) onMessage(topic, payload string, store bool) {
 	case len(p) == 2 && p[0] == "bridge" && p[1] == "status":
 		online(payload == "online")
 	case len(p) == 2 && (p[1] == "temperature" || p[1] == "humidity"):
-		sink(Update{Ref: p[0] + "/" + p[1], Value: payload, Num: parseNum(payload), Available: true,
-			Attrs: map[string]any{"unit_of_measurement": map[string]string{"temperature": "°C", "humidity": "%"}[p[1]]}})
+		attrs := map[string]any{"unit_of_measurement": map[string]string{"temperature": "°C", "humidity": "%"}[p[1]]}
+		h.mu.Lock()
+		b, hasB := h.cache["heating/"+p[0]+"/battery"]
+		h.mu.Unlock()
+		if v := parseNum(b); hasB && v != nil {
+			attrs["battery"] = *v // battery of the zone's Zigbee sensor (bridge: heating/<loc>/battery)
+		}
+		sink(Update{Ref: p[0] + "/" + p[1], Value: payload, Num: parseNum(payload), Available: true, Attrs: attrs})
+	case len(p) == 2 && p[1] == "battery" && store: // re-send the temperature with the new battery level
+		h.mu.Lock()
+		t, has := h.cache["heating/"+p[0]+"/temperature"]
+		h.mu.Unlock()
+		if has {
+			h.onMessage("heating/"+p[0]+"/temperature", t, false)
+		}
 	case len(p) == 3 && p[2] == "state" && p[1] != "valves":
 		ref := p[0] + "/" + p[1]
 		h.mu.Lock()
@@ -318,6 +331,7 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 	if json.Unmarshal([]byte(payload), &m) != nil {
 		return
 	}
+	batt, hasBatt := m["battery"].(float64) // battery-powered device: every property carries the level
 	for k, v := range m {
 		ref := "z2m:" + rest + "/" + k
 		switch x := v.(type) {
@@ -325,12 +339,19 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 			sink(Update{Ref: ref, Value: strings.ToLower(x), Available: true})
 		case float64:
 			if strings.HasSuffix(k, "heating_setpoint") { // thermostatic head used as a valve
-				sink(trvUpdate("z2m:"+rest+"/trv:"+k, x, m["local_temperature"], h.trvRange(rest, k)))
+				u := trvUpdate("z2m:"+rest+"/trv:"+k, x, m["local_temperature"], h.trvRange(rest, k))
+				if hasBatt {
+					u.Attrs["battery"] = batt
+				}
+				sink(u)
 			}
 			s := strconv.FormatFloat(x, 'f', -1, 64)
-			sink(Update{Ref: ref, Value: s, Num: &x, Available: true,
-				Attrs: map[string]any{"unit_of_measurement": map[string]string{"temperature": "°C", "humidity": "%", "battery": "%",
-					"illuminance": "лк", "illuminance_lux": "лк"}[k]}})
+			attrs := map[string]any{"unit_of_measurement": map[string]string{"temperature": "°C", "humidity": "%", "battery": "%",
+				"illuminance": "лк", "illuminance_lux": "лк"}[k]}
+			if hasBatt {
+				attrs["battery"] = batt
+			}
+			sink(Update{Ref: ref, Value: s, Num: &x, Available: true, Attrs: attrs})
 		case bool:
 			sink(Update{Ref: ref, Value: map[bool]string{true: "on", false: "off"}[x], Available: true})
 		}
