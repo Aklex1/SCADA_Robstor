@@ -226,6 +226,15 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
                         </g>
                       )}
                       {n.hidden && <text className="sub" y={-m.R - 6}>скрыт</text>}
+                      {typeof st?.attrs?.battery === "number" && m.R >= 26 && (() => {
+                        const b = Math.round(st.attrs.battery), low = b < BATT_LOW;
+                        return (
+                          <text className={"batt-tag" + (low ? " low" : "")} x={-m.R - 4} y={-m.R + 2}>
+                            <title>{low ? (isTrv(n) ? "Зарядите аккумуляторы термоголовки" : "Замените батарейку") + ` (${b} %)` : `Заряд батареи ${b} %`}</title>
+                            {low ? `🪫${b}%` : `🔋${b}%`}
+                          </text>
+                        );
+                      })()}
                       <text className="label" y={m.R + 17}>{shortName(displayName(user, n), maxChars)}</text>
                       {isTrv(n) ? <TrvSet n={n} st={st} y={m.R + 39}
                         ok={!offline && !auto && can(user, "user") && canSys(user, n.system) && control[n.segment]} />
@@ -241,6 +250,8 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
     </div>
   );
 }
+
+const BATT_LOW = 20; // %, the same as on the scenario cards
 
 // thermostatic head on the scheme: «− 22° +» under the icon (its own range / step); the value shown at once,
 // the head confirms within a few seconds
