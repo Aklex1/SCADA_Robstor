@@ -293,6 +293,25 @@ func (e *Engine) Info() []AutoInfo {
 	return out
 }
 
+// linkedSetpoint: the scenarios that share the room setpoint with a — «Отопление зоны» and «Кондиционер по датчику»
+// on the same temperature sensor (radiators heat to it in the heating season, air conditioners cool to it).
+func (e *Engine) linkedSetpoint(a *Automation) []*Automation {
+	t := a.Inputs["temp"]
+	if t == "" || (a.Type != "ac" && a.Type != "heating_zone") {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []*Automation
+	for _, x := range e.list {
+		if x.ID != a.ID && (x.Type == "ac" || x.Type == "heating_zone") && x.Inputs["temp"] == t {
+			c := *x
+			out = append(out, &c)
+		}
+	}
+	return out
+}
+
 func (e *Engine) get(id int64) *Automation {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -492,6 +511,20 @@ func (e *Engine) PatchParams(ctx context.Context, actor Actor, id int64, params 
 	}
 	if err := e.hub.Store.UpdateAutomation(ctx, id, a, actor.User); err != nil {
 		return err
+	}
+	if sp, ok := params["setpoint"]; ok {
+		for _, x := range e.linkedSetpoint(a) { // one setpoint per room: heating (radiators) and cooling (air conditioners)
+			c := *x
+			c.Params = map[string]any{}
+			for k, v := range x.Params {
+				c.Params[k] = v
+			}
+			c.Params["setpoint"] = sp
+			if err := e.hub.Store.UpdateAutomation(ctx, c.ID, &c, actor.User); err != nil {
+				return err
+			}
+			parts = append(parts, fmt.Sprintf("уставка «%s»=%v", c.Name, sp))
+		}
 	}
 	if err := e.load(ctx); err != nil {
 		return err
