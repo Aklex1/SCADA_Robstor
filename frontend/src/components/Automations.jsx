@@ -1,7 +1,7 @@
 // Automation scenarios: location cards, generic editor (built from the type catalogue), admin page.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, DAYS, PRESETS } from "../api.js";
-import { can, canSys, coolBan, useStore } from "../store.jsx";
+import { can, canSys, coolBan, displayName, useStore } from "../store.jsx";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 
 const STREET = "_street";
@@ -65,17 +65,17 @@ function batteryInfo(a, nodes, states) {
 }
 
 function Battery({ a }) {
-  const { nodes, states } = useStore();
-  const list = batteryInfo(a, nodes, states);
+  const { nodes, states, user } = useStore();
+  const list = batteryInfo(a, nodes, states).map((x) => ({ ...x, name: displayName(user, x.n) }));
   if (!list.length) return null;
   const low = list.filter((x) => x.b < BATT_LOW);
   return (
     <div className="batt">
-      <span className="muted">🔋 {list.map((x) => `${x.trv ? x.n.name : "датчик"} ${Math.round(x.b)} %`).join(" · ")}</span>
+      <span className="muted">🔋 {list.map((x) => `${x.trv ? x.name : "датчик"} ${Math.round(x.b)} %`).join(" · ")}</span>
       {low.map((x) => (
         <span key={x.n.full_id} className="batt-low">
-          {x.trv ? `Зарядите аккумуляторы термоголовки «${x.n.name}» (${Math.round(x.b)} %)`
-            : `Замените батарейку датчика температуры «${x.n.name}» (${Math.round(x.b)} %)`}
+          {x.trv ? `Зарядите аккумуляторы термоголовки «${x.name}» (${Math.round(x.b)} %)`
+            : `Замените батарейку датчика температуры «${x.name}» (${Math.round(x.b)} %)`}
         </span>
       ))}
     </div>
