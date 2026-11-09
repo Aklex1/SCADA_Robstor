@@ -158,6 +158,7 @@ func (a *API) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.Handle("/api/login", pub)
 	root.Handle("/api/health", pub)
+	root.Handle("/api/tgrelay/", pub) // the Telegram relay agent: own key, no session
 	root.Handle("/api/", a.Auth.Middleware(a.session(priv)))
 	root.HandleFunc("/", a.static)
 	return a.logRequests(root)
