@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"scada/internal/auth"
 	"scada/internal/core"
@@ -294,13 +296,14 @@ func (a *API) tgGet(w http.ResponseWriter, r *http.Request) {
 		masked = cfg.Token[:min(6, len(cfg.Token))] + "…" + cfg.Token[max(0, len(cfg.Token)-4):]
 	}
 	writeJSON(w, 200, map[string]any{"enabled": cfg.Enabled, "token_masked": masked, "has_token": cfg.Token != "",
-		"notify_min_severity": cfg.NotifyMinSeverity, "admin_contact": cfg.AdminContact, "proxy": cfg.Proxy, "driver_chat": cfg.DriverChat, "super_users": cfg.SuperUsers, "status": a.Bot.Status(), "users": users})
+		"notify_min_severity": cfg.NotifyMinSeverity, "admin_contact": cfg.AdminContact, "proxy": cfg.Proxy, "driver_chat": cfg.DriverChat, "super_users": cfg.SuperUsers, "status": a.Bot.Status(), "users": users,
+		"relay_seen": a.Bot.RelayAgentSeen()})
 }
 
 func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Enabled           bool     `json:"enabled"`
-		Token             *string  `json:"token"` // nil or "" = keep current
+		Enabled           *bool    `json:"enabled"` // nil = keep current
+		Token             *string  `json:"token"`   // nil or "" = keep current
 		NotifyMinSeverity string   `json:"notify_min_severity"`
 		AdminContact      *string  `json:"admin_contact"`
 		Proxy             *string  `json:"proxy"`
@@ -312,7 +315,9 @@ func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := a.Bot.Config()
-	cfg.Enabled = req.Enabled
+	if req.Enabled != nil {
+		cfg.Enabled = *req.Enabled
+	}
 	if req.Token != nil && strings.TrimSpace(*req.Token) != "" {
 		cfg.Token = strings.TrimSpace(*req.Token)
 	}
@@ -324,8 +329,8 @@ func (a *API) tgSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Proxy != nil {
 		p := strings.TrimSpace(*req.Proxy)
-		if u, err := url.Parse(p); p != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") || u.Host == "") {
-			fail(w, 400, "прокси: адрес вида http://192.168.126.242:3129")
+		if u, err := url.Parse(p); p != "" && p != telegram.RelayMode && (err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") || u.Host == "") {
+			fail(w, 400, "прокси: адрес вида http://192.168.126.242:3129 или relay (посредник tgproxy -relay на ПК)")
 			return
 		}
 		cfg.Proxy = p
@@ -397,4 +402,50 @@ func (a *API) tgDeleteUser(w http.ResponseWriter, r *http.Request) {
 	a.Hub.Journal(r.Context(), store.JournalEntry{Level: "warning", Category: "config", Username: actor(r).User, Source: "ui",
 		Message: "Telegram: удалён доступ chat " + r.PathValue("chat")})
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// ---- Telegram relay agent (tgproxy -relay on a PC that reaches Telegram and connects out to this server)
+
+func (a *API) relayAuth(w http.ResponseWriter, r *http.Request) bool {
+	k, err := a.Bot.RelayKey(r.Context())
+	got := r.Header.Get("X-Relay-Key")
+	if err != nil || k == "" || subtle.ConstantTimeCompare([]byte(got), []byte(k)) != 1 {
+		fail(w, 401, "ключ посредника")
+		return false
+	}
+	return true
+}
+
+func (a *API) relayNext(w http.ResponseWriter, r *http.Request) {
+	if !a.relayAuth(w, r) {
+		return
+	}
+	if j := a.Bot.RelayNext(r.Context(), 25*time.Second); j != nil {
+		writeJSON(w, 200, j)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (a *API) relayResult(w http.ResponseWriter, r *http.Request) {
+	if !a.relayAuth(w, r) {
+		return
+	}
+	var res telegram.RelayResult
+	if decode(r, &res) != nil || res.ID == "" {
+		fail(w, 400, "неверный запрос")
+		return
+	}
+	a.Bot.RelayResult(res)
+	w.WriteHeader(204)
+}
+
+// relayKey: for the admin setting up the agent on the PC.
+func (a *API) relayKey(w http.ResponseWriter, r *http.Request) {
+	k, err := a.Bot.RelayKey(r.Context())
+	if err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]string{"key": k})
 }

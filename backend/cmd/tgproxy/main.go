@@ -27,11 +27,21 @@ func main() {
 	host := flag.String("host", "api.telegram.org", "the only destination host (port 443)")
 	logFile := flag.String("log", "", "log file (default: stderr)")
 	outIface := flag.String("out-iface", "", "network adapter to reach the destination through (e.g. \"Ethernet 3\")")
+	relayURL := flag.String("relay", "", "relay mode: connect OUT to this SCADA server (e.g. https://scada.tsst.su) instead of listening")
+	keyFile := flag.String("key-file", "", "relay mode: file with the relay key (SCADA: GET /api/telegram/relay-key)")
 	flag.Parse()
 	if *logFile != "" {
 		if f, err := os.OpenFile(*logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 			log.SetOutput(f)
 		}
+	}
+	if *relayURL != "" {
+		k, err := os.ReadFile(*keyFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		runRelay(strings.TrimRight(*relayURL, "/"), strings.TrimSpace(string(k)), *host, *outIface)
+		return
 	}
 	clients := map[string]bool{}
 	for _, a := range strings.Split(*allow, ",") {

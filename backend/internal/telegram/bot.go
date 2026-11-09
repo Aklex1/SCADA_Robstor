@@ -45,6 +45,7 @@ type Bot struct {
 	st         *store.Store
 	log        *slog.Logger
 	cl         *http.Client
+	relay      *relay
 
 	mu       sync.Mutex
 	cfg      Config
@@ -59,11 +60,12 @@ func New(hub *core.Hub, st *store.Store, log *slog.Logger) *Bot {
 	// Proxy from HTTPS_PROXY is allowed: TLS stays end-to-end to api.telegram.org (CONNECT tunnel).
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	b := &Bot{hub: hub, st: st, log: log.With("module", "telegram"), cl: &http.Client{Timeout: 70 * time.Second, Transport: tr},
+	b := &Bot{hub: hub, st: st, log: log.With("module", "telegram"), relay: newRelay(),
 		restart: make(chan struct{}, 1), cfg: Config{NotifyMinSeverity: "major"}}
+	b.cl = &http.Client{Timeout: 70 * time.Second, Transport: botTransport{b: b, direct: tr}}
 	// the bot's own proxy from the settings wins; otherwise HTTPS_PROXY of the environment
 	tr.Proxy = func(r *http.Request) (*url.URL, error) {
-		if p := strings.TrimSpace(b.Config().Proxy); p != "" {
+		if p := strings.TrimSpace(b.Config().Proxy); p != "" && p != RelayMode {
 			return url.Parse(p)
 		}
 		return http.ProxyFromEnvironment(r)

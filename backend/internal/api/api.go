@@ -48,6 +48,8 @@ func (a *API) Handler() http.Handler {
 	pub := http.NewServeMux()
 	pub.HandleFunc("POST /api/login", a.login)
 	pub.HandleFunc("GET /api/health", a.health)
+	pub.HandleFunc("GET /api/tgrelay/next", a.relayNext) // key in X-Relay-Key
+	pub.HandleFunc("POST /api/tgrelay/result", a.relayResult)
 
 	priv := http.NewServeMux()
 	priv.HandleFunc("GET /api/me", a.me)
@@ -145,6 +147,7 @@ func (a *API) Handler() http.Handler {
 	priv.HandleFunc("DELETE /api/automations/{id}", a.need(auth.Admin, a.automationDelete))
 	priv.HandleFunc("POST /api/heating-zones", a.need(auth.Admin, a.heatingZone))
 	priv.HandleFunc("GET /api/telegram", a.need(auth.Admin, a.tgGet))
+	priv.HandleFunc("GET /api/telegram/relay-key", a.need(auth.Admin, a.relayKey))
 	priv.HandleFunc("PUT /api/telegram", a.need(auth.Admin, a.tgSave))
 	priv.HandleFunc("POST /api/telegram/users", a.need(auth.Admin, a.tgSaveUser))
 	priv.HandleFunc("PUT /api/telegram/users/{chat}", a.need(auth.Admin, a.tgSaveUser))
