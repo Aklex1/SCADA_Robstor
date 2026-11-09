@@ -224,7 +224,8 @@ export default function LocationView({ location, extra }) {
               {seg.view === "itp" && !editing ? <ItpView segment={seg} />
                 : seg.view === "windows" && !editing
                 ? <WindowWall segment={seg} onSelect={setSel} selected={sel} />
-                : <SegmentPlan segment={seg} onSelect={setSel} selected={sel} editing={editing} drag={editing ? drag : null} />}
+                : <SegmentPlan segment={editing ? seg : heatView(seg, automations, nodes)} onSelect={setSel} selected={sel} editing={editing} drag={editing ? drag : null} />}
+              {!editing && isAdmin && <TrvZones segment={seg} />}
             </section>
           );
         })}
@@ -251,5 +252,51 @@ export default function LocationView({ location, extra }) {
       {charts && <TempCharts location={location} onClose={() => setCharts(false)} />}
       {sel && <NodeDrawer id={sel} onClose={() => setSel(null)} />}
     </>
+  );
+}
+
+// Heating section with «Отопление зоны» scenarios: the zone air sensors are on the scenario cards (temperature +
+// setpoint), so the scheme shows only the heads / valves / fans — all in one block (their zone = the scenario
+// they follow, chosen below the scheme). In «Изменить расположение» the zones are shown as they are.
+const HEADS = "Термоголовки и клапаны";
+function heatZones(seg, automations, nodes) {
+  if (seg.system !== "heating" || seg.regulator) return []; // yaml regulators (the restaurant) keep their own layout
+  return automations.filter((a) => a.type === "heating_zone" && nodes[a.inputs?.temp] &&
+    [...(a.outputs?.valves || []), ...(a.outputs?.fan || []), a.inputs.temp].some((id) => nodes[id]?.segment === seg.full_id));
+}
+function heatView(seg, automations, nodes) {
+  const list = heatZones(seg, automations, nodes);
+  if (!list.length) return seg;
+  const inputs = new Set(list.map((a) => a.inputs.temp));
+  return { ...seg, nodes: (seg.nodes || []).filter((n) => !inputs.has(n.full_id))
+    .map((n) => (n.kind === "valve" || n.kind === "fan" ? { ...n, zone: HEADS } : n)) };
+}
+
+function TrvZones({ segment }) {
+  const { automations, nodes, toast } = useStore();
+  const list = heatZones(segment, automations, nodes);
+  if (!list.length) return null;
+  // zone of a scenario = the zone of its devices (else of its sensor)
+  const zoneOf = (a) => [...(a.outputs?.valves || []), ...(a.outputs?.fan || [])].map((id) => nodes[id]?.zone).find(Boolean) || nodes[a.inputs.temp]?.zone || "";
+  const opts = [];
+  for (const a of list) { const z = zoneOf(a); if (z && !opts.some((o) => o.zone === z)) opts.push({ zone: z, a }); }
+  const heads = (segment.nodes || []).filter((n) => (n.kind === "valve" || n.kind === "fan") && !n.hidden);
+  const move = async (n, zone) => {
+    try { await api("/api/devices/move", { method: "POST", body: { id: n.full_id, segment: segment.full_id, zone } }); toast(`«${n.name}» → ${zone || "без зоны"}`); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  return (
+    <div className="trv-zones">
+      <span className="muted">В «Авто» держат уставку зоны:</span>
+      {heads.map((n) => (
+        <label key={n.full_id} className="row" style={{ gap: 4 }}>
+          <b>{n.name}</b>
+          <select value={opts.some((o) => o.zone === n.zone) ? n.zone : ""} onChange={(e) => move(n, e.target.value)}>
+            <option value="">— не регулируется —</option>
+            {opts.map((o) => <option key={o.zone} value={o.zone}>{o.zone} · {nodes[o.a.inputs.temp]?.name}</option>)}
+          </select>
+        </label>
+      ))}
+    </div>
   );
 }

@@ -64,11 +64,17 @@ func (e *Engine) HeatingZoneSetup(ctx context.Context, actor Actor, segment, zon
 	if len(fans)+len(valves) == 0 {
 		return 0, fmt.Errorf("%w: в зоне «%s» нет тепловентиляторов и клапанов", ErrBadRequest, zone)
 	}
+	timeout := 60.0
+	if strings.HasPrefix(p.Nodes[sensor].Driver, "ha:") {
+		// Home Assistant sends a state only when the value changes (a steady room = hours without updates);
+		// a lost Zigbee sensor turns «unavailable» there, so a long timeout is safe
+		timeout = 720
+	}
 	a := Automation{Type: "heating_zone", Name: "Отопление " + zone, Location: seg.Location, Enabled: true,
 		Inputs:  map[string]string{"temp": sensor},
 		Outputs: map[string][]string{"fan": fans, "valves": valves},
 		Params: map[string]any{"setpoint": setpoint, "heat_on": -0.5, "fan_off": map[bool]float64{true: -0.1, false: -0.3}[len(valves) == 0],
-			"fan_reon": -0.8, "valves_off": 0.3, "fan_min": 5.0, "valve_min": 3.0, "sensor_timeout": 60.0}}
+			"fan_reon": -0.8, "valves_off": 0.3, "fan_min": 5.0, "valve_min": 3.0, "sensor_timeout": timeout}}
 	e.mu.Lock()
 	for _, x := range e.list {
 		if x.Type == "heating_zone" {

@@ -708,3 +708,7 @@ button.banned { opacity: .55; }
 .batt-low { color: var(--yellow); }
 .node .batt-tag { font-size: 10px; fill: var(--muted); text-anchor: middle; }
 .node .batt-tag.low { fill: var(--yellow); font-weight: 600; }
+
+/* heating section: which zone (air sensor + setpoint) each head follows in «Авто» */
+.trv-zones { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; margin-top: 8px; }
+.trv-zones select { font-size: 12px; padding: 2px 6px; }
