@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { can, canSys, groupTargets, lightsToOff, useStore } from "../store.jsx";
+import { can, canSys, displayName, groupTargets, lightsToOff, useStore } from "../store.jsx";
 import AddDevice, { HeatZonesTodo } from "./AddDevice.jsx";
 import { api } from "../api.js";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
@@ -273,7 +273,7 @@ function heatView(seg, automations, nodes) {
 }
 
 function TrvZones({ segment }) {
-  const { automations, nodes, toast } = useStore();
+  const { automations, nodes, toast, user } = useStore();
   const list = heatZones(segment, automations, nodes);
   if (!list.length) return null;
   // zone of a scenario = the zone of its devices (else of its sensor)
@@ -282,7 +282,7 @@ function TrvZones({ segment }) {
   for (const a of list) { const z = zoneOf(a); if (z && !opts.some((o) => o.zone === z)) opts.push({ zone: z, a }); }
   const heads = (segment.nodes || []).filter((n) => (n.kind === "valve" || n.kind === "fan") && !n.hidden);
   const move = async (n, zone) => {
-    try { await api("/api/devices/move", { method: "POST", body: { id: n.full_id, segment: segment.full_id, zone } }); toast(`«${n.name}» → ${zone || "без зоны"}`); }
+    try { await api("/api/devices/move", { method: "POST", body: { id: n.full_id, segment: segment.full_id, zone } }); toast(`«${displayName(user, n)}» → ${zone || "без зоны"}`); }
     catch (e) { toast(e.message, "error"); }
   };
   return (
@@ -290,7 +290,7 @@ function TrvZones({ segment }) {
       <span className="muted">В «Авто» держат уставку зоны:</span>
       {heads.map((n) => (
         <label key={n.full_id} className="row" style={{ gap: 4 }}>
-          <b>{n.name}</b>
+          <b>{displayName(user, n)}</b>
           <select value={opts.some((o) => o.zone === n.zone) ? n.zone : ""} onChange={(e) => move(n, e.target.value)}>
             <option value="">— не регулируется —</option>
             {opts.map((o) => <option key={o.zone} value={o.zone}>{o.zone} · {nodes[o.a.inputs.temp]?.name}</option>)}
