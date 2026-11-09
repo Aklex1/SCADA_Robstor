@@ -308,6 +308,7 @@ export default function SettingsPage() {
           <input value={proxy ?? (d.proxy || "")} placeholder="не нужен" onChange={(e) => setProxy(e.target.value)} style={{ width: 240 }} />
           <button disabled={proxy === null} onClick={() => { saveBot({ proxy }); setProxy(null); }}>Сохранить</button>
         </div>
+        <RelayKey seen={d.relay_seen} relay={d.proxy === "relay"} />
         <div className="row">
           <span className="muted" title="Из любого разрешённого чата: все локации и управление даже в «Авто» (прибор переводится в «Ручной»)">Полный доступ через бота</span>
           <input value={supers ?? (d.super_users || []).map((s) => "@" + s).join(", ")} placeholder="@username, …"
@@ -379,5 +380,28 @@ export default function SettingsPage() {
         </table>
       </section>
     </>
+  );
+}
+
+// Telegram relay agent (tgproxy -relay on a PC that connects OUT to the server): its key, shown on request
+function RelayKey({ seen, relay }) {
+  const { toast } = useStore();
+  const [key, setKey] = useState(null);
+  const ago = seen && !seen.startsWith("0001") ? Math.round((Date.now() - new Date(seen).getTime()) / 1000) : null;
+  const show = () => api("/api/telegram/relay-key").then((r) => setKey(r.key)).catch((e) => toast(e.message, "error"));
+  return (
+    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+      <span className="muted" title="Прокси = relay: бот ходит в Telegram через ПК, который сам подключается к серверу (tgproxy -relay … -key-file …)">
+        Посредник на ПК (relay)
+      </span>
+      <span className={ago != null && ago < 90 ? "" : "muted"}>
+        {ago != null && ago < 90 ? "● подключён" : ago != null ? `нет связи ${Math.round(ago / 60)} мин` : "не подключался"}{relay ? "" : " · не используется"}
+      </span>
+      {key ? <>
+        <input readOnly value={key} style={{ width: 380, fontFamily: "monospace" }} onFocus={(e) => e.target.select()} />
+        <button onClick={() => navigator.clipboard?.writeText(key).then(() => toast("Ключ скопирован"))}>Копировать</button>
+        <button onClick={() => setKey(null)}>Скрыть</button>
+      </> : <button onClick={show}>Показать ключ</button>}
+    </div>
   );
 }
