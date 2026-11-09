@@ -5,7 +5,8 @@
 //	tgproxy -listen :3129 -allow 193.106.171.128 -host api.telegram.org -out-iface "Ethernet 3"
 //
 // -out-iface: leave through this network adapter (its IPv4 is looked up on every connection — DHCP may change it),
-// for a PC with two networks where only one of them reaches Telegram.
+// for a PC with two networks where only one of them reaches Telegram. Either an adapter name or the start of its
+// IPv4 address ("192.168.126.") — the latter survives adapters being renamed / re-created.
 package main
 
 import (
@@ -61,16 +62,20 @@ func dialer(iface string) (*net.Dialer, error) {
 	if iface == "" {
 		return d, nil
 	}
-	ifc, err := net.InterfaceByName(iface)
-	if err != nil {
-		return nil, err
-	}
-	addrs, err := ifc.Addrs()
-	if err != nil {
+	var addrs []net.Addr
+	if ifc, err := net.InterfaceByName(iface); err == nil {
+		if addrs, err = ifc.Addrs(); err != nil {
+			return nil, err
+		}
+	} else if strings.Trim(iface, "0123456789.") == "" { // an address prefix: any adapter with such an IPv4
+		if addrs, err = net.InterfaceAddrs(); err != nil {
+			return nil, err
+		}
+	} else {
 		return nil, err
 	}
 	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && (strings.HasPrefix(n.IP.String(), iface) || !strings.Contains(iface, ".")) {
 			d.LocalAddr = &net.TCPAddr{IP: n.IP}
 			return d, nil
 		}
