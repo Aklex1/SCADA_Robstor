@@ -484,6 +484,7 @@ type UserPrefs struct {
 	// alarm favorites: pop-up that must be acknowledged
 	AlarmWatch    []string `json:"alarm_watch"`    // node ids
 	AlarmCritical bool     `json:"alarm_critical"` // every critical alarm in my locations
+	DecorOff      bool     `json:"decor_off"`      // seasonal decoration switched off
 }
 
 const userCols = `id, username, full_name, role, active, created_at, last_login, created_by, password_set_by, password_set_at, locations, prefs, password_hash,
