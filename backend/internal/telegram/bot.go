@@ -813,8 +813,23 @@ func (b *Bot) alarms(ctx context.Context, u store.TgUser) screen {
 // Notify implements core.Notifier: alarms go to whitelisted chats of that location.
 func (b *Bot) Notify(ctx context.Context, a store.Alarm, cleared bool) {
 	cfg := b.Config()
-	// low batteries are always sent: nobody walks around checking them
-	if !cfg.Enabled || cfg.Token == "" || (sevRank[a.Severity] < sevRank[cfg.NotifyMinSeverity] && !strings.HasPrefix(a.Code, "battery:")) {
+	if !cfg.Enabled || cfg.Token == "" {
+		return
+	}
+	if strings.HasPrefix(a.Code, "battery:") {
+		// low batteries: always, to the service chat / topic (with the controller connection messages)
+		if chat, topic, err := ParseChat(strings.TrimSpace(cfg.DriverChat)); cfg.DriverChat != "" && err == nil {
+			text := "🪫 <b>Низкий заряд</b>\n" + esc(a.Message)
+			if cleared {
+				text = "🔋 Заряд в норме\n" + esc(a.Message)
+			}
+			if err := b.SendTopic(ctx, chat, topic, text); err != nil {
+				b.log.Warn("battery alert", "err", err)
+			}
+		}
+		return
+	}
+	if sevRank[a.Severity] < sevRank[cfg.NotifyMinSeverity] {
 		return
 	}
 	users, err := b.st.TgUsers(ctx)
