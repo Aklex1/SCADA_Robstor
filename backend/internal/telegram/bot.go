@@ -272,6 +272,9 @@ func (b *Bot) poll(ctx context.Context, token string) {
 			time.Sleep(5 * time.Second)
 			continue
 		}
+		b.mu.Lock()
+		b.lastErr = "" // a passing error (e.g. the old instance's poll right after a restart) is over
+		b.mu.Unlock()
 		for _, u := range ups {
 			offset = u.UpdateID + 1
 			b.handle(ctx, token, u)
