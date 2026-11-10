@@ -813,7 +813,8 @@ func (b *Bot) alarms(ctx context.Context, u store.TgUser) screen {
 // Notify implements core.Notifier: alarms go to whitelisted chats of that location.
 func (b *Bot) Notify(ctx context.Context, a store.Alarm, cleared bool) {
 	cfg := b.Config()
-	if !cfg.Enabled || cfg.Token == "" || sevRank[a.Severity] < sevRank[cfg.NotifyMinSeverity] {
+	// low batteries are always sent: nobody walks around checking them
+	if !cfg.Enabled || cfg.Token == "" || (sevRank[a.Severity] < sevRank[cfg.NotifyMinSeverity] && !strings.HasPrefix(a.Code, "battery:")) {
 		return
 	}
 	users, err := b.st.TgUsers(ctx)

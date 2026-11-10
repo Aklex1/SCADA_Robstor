@@ -125,6 +125,11 @@ func (a *Alarms) evaluate(ctx context.Context) {
 					message: fmt.Sprintf("%s: ПЧ не запустился после 2 сбросов аварии — нужна проверка на месте", n.Name)})
 			}
 		}
+		if st.Available {
+			if c, ok := batteryCond(id, n.Name, n.Kind, n.Ref, n.Location, st.Attrs["battery"], a.isActive("battery:"+id)); ok {
+				conds = append(conds, c)
+			}
+		}
 		r := n.Alarm
 		if r == nil || !st.Available {
 			continue
@@ -220,6 +225,46 @@ func (a *Alarms) notify(al store.Alarm, cleared bool) {
 	for _, n := range a.notifiers {
 		go n.Notify(context.Background(), al, cleared)
 	}
+}
+
+// Battery of Zigbee temperature sensors and thermostatic heads (attribute "battery", %): an alarm below
+// BatteryLow, cleared once the battery is above BatteryOK (replaced / charged), so a level wobbling around
+// the threshold does not flap. Sent to Telegram whatever the notification level of the bot.
+const (
+	BatteryLow = 15.0
+	BatteryOK  = 20.0
+)
+
+func batteryCond(id, name, kind, ref, loc string, v any, active bool) (cond, bool) {
+	var b float64
+	switch x := v.(type) {
+	case float64:
+		b = x
+	case int:
+		b = float64(x)
+	case *float64:
+		if x == nil {
+			return cond{}, false
+		}
+		b = *x
+	default:
+		return cond{}, false
+	}
+	if b >= BatteryOK || (!active && b >= BatteryLow) {
+		return cond{}, false
+	}
+	msg := fmt.Sprintf("%s: батарейка датчика %.0f %% — замените батарейку", name, b)
+	if kind == "valve" || strings.Contains(ref, "trv:") {
+		msg = fmt.Sprintf("%s: заряд термоголовки %.0f %% — зарядите аккумуляторы", name, b)
+	}
+	return cond{code: "battery:" + id, severity: "warning", node: id, location: loc, delay: 10 * time.Minute, message: msg}, true
+}
+
+func (a *Alarms) isActive(code string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.active[code]
+	return ok
 }
 
 func levelFor(sev string) string {
