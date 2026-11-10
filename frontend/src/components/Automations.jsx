@@ -64,6 +64,24 @@ function batteryInfo(a, nodes, states) {
   return list.map((x) => ({ ...x, b: states[x.n.full_id]?.attrs?.battery })).filter((x) => typeof x.b === "number");
 }
 
+// other sensors in the zone of a heating scenario's temperature sensor (humidity…): shown on its card, not on the scheme
+export function zoneSensors(a, nodes) {
+  const t = nodes[a.inputs?.temp];
+  if (!t?.zone) return [];
+  return Object.values(nodes).filter((n) => n.segment === t.segment && n.zone === t.zone && n.kind === "sensor" && !n.hidden && n.full_id !== t.full_id);
+}
+
+function ZoneSensors({ a }) {
+  const { nodes, states } = useStore();
+  const list = zoneSensors(a, nodes).map((n) => {
+    const v = Number(states[n.full_id]?.value);
+    if (!Number.isFinite(v)) return null;
+    const what = /влажн|humid/i.test(n.name + n.ref) ? "влажность" : n.name;
+    return `${what} ${n.unit === "%" ? Math.round(v) : v.toFixed(1)}${n.unit === "%" ? " %" : n.unit ? " " + n.unit : ""}`;
+  }).filter(Boolean);
+  return list.length ? <span className="muted" style={{ fontSize: 12 }}>{list.join(" · ")}</span> : null;
+}
+
 function Battery({ a }) {
   const { nodes, states, user } = useStore();
   const list = batteryInfo(a, nodes, states).map((x) => ({ ...x, name: displayName(user, x.n) }));
@@ -130,6 +148,7 @@ function Card({ a, td }) {
       </div>
       {st.warning && <span className="muted" style={{ fontSize: 12 }}>{st.warning}</span>}
       {ban && <span className={"ac-ban" + (ban.active ? " on" : "")}>{ban.text}</span>}
+      {a.type === "heating_zone" && <ZoneSensors a={a} />}
       {(a.type === "heating_zone" || a.type === "ac") && <Battery a={a} />}
     </div>
   );

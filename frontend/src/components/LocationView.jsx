@@ -8,7 +8,7 @@ import WindowWall from "./WindowWall.jsx";
 import RoomPlan from "./RoomPlan.jsx";
 import ItpView from "./ItpView.jsx";
 import NodeDrawer from "./NodeDrawer.jsx";
-import { AutomationCards, SegmentAutomationsModal, segmentAutomations } from "./Automations.jsx";
+import { AutomationCards, SegmentAutomationsModal, segmentAutomations, zoneSensors } from "./Automations.jsx";
 import { isOnState } from "./Glyph.jsx";
 import TempCharts, { hasTempSensors } from "./TempCharts.jsx";
 
@@ -256,7 +256,7 @@ export default function LocationView({ location, extra }) {
 }
 
 // Heating section with «Отопление зоны» scenarios: the zone air sensors are on the scenario cards (temperature +
-// setpoint), so the scheme shows only the heads / valves / fans — all in one block (their zone = the scenario
+// setpoint, + the other sensors of that zone such as humidity), so the scheme shows only the heads / valves / fans — all in one block (their zone = the scenario
 // they follow, chosen below the scheme). In «Изменить расположение» the zones are shown as they are.
 const HEADS = "Термоголовки и клапаны";
 function heatZones(seg, automations, nodes) {
@@ -267,7 +267,7 @@ function heatZones(seg, automations, nodes) {
 function heatView(seg, automations, nodes) {
   const list = heatZones(seg, automations, nodes);
   if (!list.length) return seg;
-  const inputs = new Set(list.map((a) => a.inputs.temp));
+  const inputs = new Set(list.flatMap((a) => [a.inputs.temp, ...zoneSensors(a, nodes).map((n) => n.full_id)]));
   return { ...seg, nodes: (seg.nodes || []).filter((n) => !inputs.has(n.full_id))
     .map((n) => (n.kind === "valve" || n.kind === "fan" ? { ...n, zone: HEADS } : n)) };
 }
