@@ -268,8 +268,11 @@ function heatView(seg, automations, nodes) {
   const list = heatZones(seg, automations, nodes);
   if (!list.length) return seg;
   const inputs = new Set(list.flatMap((a) => [a.inputs.temp, ...zoneSensors(a, nodes).map((n) => n.full_id)]));
+  const outs = (seg.nodes || []).filter((n) => n.kind === "valve" || n.kind === "fan");
+  const fans = outs.some((n) => n.kind === "fan"), valves = outs.some((n) => n.kind === "valve");
+  const title = fans && !valves ? "Тепловентиляторы" : fans ? "Тепловентиляторы и клапаны" : HEADS;
   return { ...seg, nodes: (seg.nodes || []).filter((n) => !inputs.has(n.full_id))
-    .map((n) => (n.kind === "valve" || n.kind === "fan" ? { ...n, zone: HEADS } : n)) };
+    .map((n) => (n.kind === "valve" || n.kind === "fan" ? { ...n, zone: title } : n)) };
 }
 
 function TrvZones({ segment }) {
@@ -293,7 +296,7 @@ function TrvZones({ segment }) {
           <b>{displayName(user, n)}</b>
           <select value={opts.some((o) => o.zone === n.zone) ? n.zone : ""} onChange={(e) => move(n, e.target.value)}>
             <option value="">— не регулируется —</option>
-            {opts.map((o) => <option key={o.zone} value={o.zone}>{o.zone} · {nodes[o.a.inputs.temp]?.name}</option>)}
+            {opts.map((o) => <option key={o.zone} value={o.zone}>{o.a.name}</option>)}
           </select>
         </label>
       ))}
