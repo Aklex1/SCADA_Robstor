@@ -1,3 +1,4 @@
+import { DecorLayer, DecorToggle, SeasonIcon } from "./components/Decor.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { can, useStore, ROLE_RU } from "./store.jsx";
 import { FavoritesBar, MyDevicesPage, MyInterfaceModal, visibleLocations } from "./components/MyInterface.jsx";
@@ -95,7 +96,7 @@ export default function App() {
   return (
     <div className={isTablet ? "tablet-mode" : undefined}>
       <header className="topbar">
-        <div className="brand" {...tabletExit}><Logo size={34} /><span>ROBSTOR <span className="brand-sub">SCADA</span></span>
+        <div className="brand" {...tabletExit}><Logo size={34} /><span>ROBSTOR <span className="brand-sub">SCADA</span></span><span className="decor-inline brand-leaf"><SeasonIcon size={15} /></span>
           {isTablet && <span className="brand-sub">· {user.full_name || loc?.name}</span>}</div>
         <div className="floors" data-tour="floors" role="tablist" aria-label="Этаж" style={isUser || isTablet ? { display: "none" } : undefined}>
           {floors.map((f) => (
@@ -113,12 +114,13 @@ export default function App() {
           </nav>
         )}
         <div className="street" data-tour="street" title="Температура наружного воздуха (ОВЕН, Modbus)">
-          T улицы <b>{street?.num != null ? `${street.num > 0 ? "+" : ""}${Number(street.num).toFixed(1)}°` : "—"}</b>
+          <span className="decor-inline"><SeasonIcon size={13} cold={street?.num != null && street.num <= 0} /></span>T улицы <b>{street?.num != null ? `${street.num > 0 ? "+" : ""}${Number(street.num).toFixed(1)}°` : "—"}</b>
         </div>
         <button data-tour="alarms" className={"alarm-btn " + (hot ? "hot" : unacked.length ? "warm" : "")} onClick={() => go(`${floorId}/alarms`)}>
           ⚠ {alarms.length}
         </button>
         <div className="conn" title={ws ? "Связь с сервером SCADA" : "Нет связи с сервером"}><span className={"dot" + (ws ? "" : " bad")} />{ws ? "online" : "offline"}</div>
+        <DecorToggle />
         <ThemeToggle />
         {!isTablet && <>
           <button className="ghost user" data-tour="me" title="Мой интерфейс: локации, избранное, приборы" onClick={() => setMyUI(true)}>
@@ -162,6 +164,7 @@ export default function App() {
       </main>
       {(firstLogin || myUI) && <MyInterfaceModal first={firstLogin} onClose={() => setMyUI(false)} />}
       {showTour && !firstLogin && <Tour role={user.role} onDone={endTour} />}
+      <DecorLayer still={isTablet} />
       <AlarmPopup />
       <VoiceButton />
       <IdleLogout />

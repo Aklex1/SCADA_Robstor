@@ -712,3 +712,24 @@ button.banned { opacity: .55; }
 /* heating section: which zone (air sensor + setpoint) each head follows in «Авто» */
 .trv-zones { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12px; margin-top: 8px; }
 .trv-zones select { font-size: 12px; padding: 2px 6px; }
+
+/* ---------------------------------------------------------------- seasonal decoration (Decor.jsx) */
+:root { --decor-snow: #dcecff; }
+:root[data-theme="light"] { --decor-snow: #8fb8e6; }
+.decor-anchor { position: relative; height: 0; }
+.decor { position: absolute; pointer-events: none; z-index: 2; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.4)); }
+.decor-inline { display: inline-flex; vertical-align: middle; margin: 0 4px; pointer-events: none; }
+.brand .brand-leaf { margin-left: -2px; transform: translateY(-8px); }
+.decor-drops { display: flex; align-items: flex-start; opacity: 0; animation: decor-drops 150s linear infinite; }
+@keyframes decor-drops { 0%, 70% { opacity: 0; transform: translateY(-4px); } 74%, 92% { opacity: 1; } 92% { transform: translateY(5px); } 96%, 100% { opacity: 0; transform: translateY(7px); } }
+.decor-corner { position: fixed; left: 12px; bottom: 10px; opacity: .85; z-index: 5; }
+.decor-fall { position: fixed; top: -40px; z-index: 35; animation: decor-fall 15s linear forwards; }
+.decor-fall.left { animation-name: decor-fall-l; }
+@keyframes decor-fall { 0% { transform: translate(0, 0); } 25% { transform: translate(45px, 26vh); } 50% { transform: translate(-10px, 52vh); } 75% { transform: translate(50px, 78vh); } 100% { transform: translate(10px, calc(100vh + 80px)); } }
+@keyframes decor-fall-l { 0% { transform: translate(0, 0); } 25% { transform: translate(-45px, 26vh); } 50% { transform: translate(10px, 52vh); } 75% { transform: translate(-50px, 78vh); } 100% { transform: translate(-10px, calc(100vh + 80px)); } }
+.decor-spin { animation: decor-spin 3.5s ease-in-out infinite alternate; }
+@keyframes decor-spin { from { transform: rotate(-35deg); } to { transform: rotate(35deg); } }
+.decor-toggle { display: inline-flex; align-items: center; }
+.decor-toggle.off svg { filter: grayscale(1); opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .decor-drops { animation: none; } }
+@media print { .decor, .decor-inline { display: none; } }

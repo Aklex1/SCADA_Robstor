@@ -8,6 +8,7 @@ import WindowWall from "./WindowWall.jsx";
 import RoomPlan from "./RoomPlan.jsx";
 import ItpView from "./ItpView.jsx";
 import NodeDrawer from "./NodeDrawer.jsx";
+import { SectionDecor } from "./Decor.jsx";
 import { AutomationCards, SegmentAutomationsModal, segmentAutomations, zoneSensors } from "./Automations.jsx";
 import { isOnState } from "./Glyph.jsx";
 import TempCharts, { hasTempSensors } from "./TempCharts.jsx";
@@ -142,7 +143,7 @@ export default function LocationView({ location, extra }) {
       )}
 
       <div className="segments">
-        {location.segments.map((seg) => {
+        {location.segments.map((seg, si) => {
           const ids = controllable(seg);
           const on = (seg.nodes || []).filter((n) => !n.hidden && isOnState(n.kind, states[n.full_id]?.value)).length;
           const unlocked = !!control[seg.full_id];
@@ -154,6 +155,7 @@ export default function LocationView({ location, extra }) {
               onDragLeave={editing && segDrag ? () => setSegOver((o) => (o === seg.full_id ? null : o)) : undefined}
               onDrop={editing && segDrag ? (e) => { e.preventDefault(); dropSeg(seg.full_id); } : undefined}
               style={visible > 14 || (editing && seg.nodes?.length > 14) ? { gridColumn: "1 / -1" } : undefined}>
+              {!editing && <SectionDecor index={si} />}
               <div className="seg-head">
                 {editing && (
                   <span className="seg-grip" draggable title="Перетащите секцию на место другой"
