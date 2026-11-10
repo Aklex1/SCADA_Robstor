@@ -6,6 +6,10 @@ import React, { useEffect, useId, useState } from "react";
 import { useStore } from "../store.jsx";
 
 export function season(d = new Date()) {
+  try { // preview of another season in this browser: localStorage "scada.decor_season" = autumn | winter | spring
+    const o = localStorage.getItem("scada.decor_season");
+    if (["autumn", "winter", "spring"].includes(o)) return o;
+  } catch {}
   const m = d.getMonth() + 1;
   return m >= 9 && m <= 11 ? "autumn" : m === 12 || m <= 2 ? "winter" : m <= 5 ? "spring" : null;
 }
