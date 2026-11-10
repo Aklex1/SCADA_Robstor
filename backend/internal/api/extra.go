@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -265,7 +266,8 @@ func (a *API) tgDriverTest(w http.ResponseWriter, r *http.Request) {
 func (a *API) tgTest(w http.ResponseWriter, r *http.Request) {
 	chat, err := strconv.ParseInt(r.PathValue("chat"), 10, 64)
 	var req struct {
-		Text string `json:"text"`
+		Text  string `json:"text"`
+		Topic int64  `json:"topic"` // a topic of the group (0 = the chat's own)
 	}
 	if err != nil || decode(r, &req) != nil {
 		fail(w, 400, "неверный запрос")
@@ -275,7 +277,11 @@ func (a *API) tgTest(w http.ResponseWriter, r *http.Request) {
 	if text == "" {
 		text = "🧪 Тестовое сообщение ROBSTOR SCADA"
 	}
-	if err := a.Bot.SendText(r.Context(), chat, text); err != nil {
+	send := func() error { return a.Bot.SendText(r.Context(), chat, text) }
+	if req.Topic > 0 {
+		send = func() error { return a.Bot.SendTopic(r.Context(), chat, req.Topic, html.EscapeString(text)) }
+	}
+	if err := send(); err != nil {
 		fail(w, 502, "Telegram: "+err.Error())
 		return
 	}
