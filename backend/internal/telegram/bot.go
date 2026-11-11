@@ -532,7 +532,7 @@ func ruDur(d time.Duration) string {
 	return fmt.Sprintf("%d ч %d мин", int(d.Hours()), int(d.Minutes())%60)
 }
 
-func (b *Bot) send(ctx context.Context, token string, chat, msgID int64, sc screen) {
+func (b *Bot) send(ctx context.Context, token string, chat, msgID int64, sc screen) error {
 	req := map[string]any{"chat_id": chat, "text": sc.text, "parse_mode": "HTML"}
 	if sc.thread > 0 && msgID == 0 {
 		req["message_thread_id"] = sc.thread
@@ -546,7 +546,30 @@ func (b *Bot) send(ctx context.Context, token string, chat, msgID int64, sc scre
 	}
 	if err := b.call(ctx, token, method, req, nil); err != nil && !strings.Contains(err.Error(), "not modified") {
 		b.log.Warn("send", "err", err)
+		return err
 	}
+	return nil
+}
+
+// deliver: an alarm message must not be lost while Telegram is unreachable (relay agent on the PC down, network
+// outage): retried every 30 s for up to 3 h. Telegram's own refusals ("telegram sendMessage: …") are not retried.
+func (b *Bot) deliver(what string, f func() error) {
+	go func() {
+		for try := 0; try < 360; try++ {
+			err := f()
+			if err == nil {
+				if try > 0 {
+					b.log.Info("telegram: delivered after retries", "what", what, "tries", try+1)
+				}
+				return
+			}
+			if strings.HasPrefix(err.Error(), "telegram ") || strings.Contains(err.Error(), "не в списке") {
+				return
+			}
+			time.Sleep(30 * time.Second)
+		}
+		b.log.Warn("telegram: not delivered in 3 h", "what", what)
+	}()
 }
 
 func (b *Bot) allowed(u store.TgUser, loc string) bool {
@@ -826,9 +849,7 @@ func (b *Bot) Notify(ctx context.Context, a store.Alarm, cleared bool) {
 			if cleared {
 				text = "🔋 Заряд в норме\n" + esc(a.Message)
 			}
-			if err := b.SendTopic(ctx, chat, topic, text); err != nil {
-				b.log.Warn("battery alert", "err", err)
-			}
+			b.deliver("battery "+a.Code, func() error { return b.SendTopic(context.Background(), chat, topic, text) })
 		}
 		return
 	}
@@ -847,7 +868,9 @@ func (b *Bot) Notify(ctx context.Context, a store.Alarm, cleared bool) {
 		if !u.Active || !u.Notify || (a.Location != "" && !b.allowed(u, a.Location)) {
 			continue
 		}
-		b.send(ctx, cfg.Token, u.ChatID, 0, screen{text: text, kb: [][]btn{{{Text: "⚠ Аварии", Data: "A"}}}, thread: u.Topic})
+		sc := screen{text: text, kb: [][]btn{{{Text: "⚠ Аварии", Data: "A"}}}, thread: u.Topic}
+		chat := u.ChatID
+		b.deliver("alarm "+a.Code, func() error { return b.send(context.Background(), b.Config().Token, chat, 0, sc) })
 	}
 }
 
