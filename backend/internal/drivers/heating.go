@@ -311,10 +311,14 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 			var ev struct {
 				Type string `json:"type"`
 				Data struct {
-					Name string `json:"friendly_name"`
+					Name   string `json:"friendly_name"`
+					Status string `json:"status"`
 				} `json:"data"`
 			}
-			if json.Unmarshal([]byte(payload), &ev) == nil && ev.Type == "device_announce" && ev.Data.Name != "" {
+			// device_announce: powered up; device_interview started: re-interviewed (e.g. rebooted after an OTA update)
+			ok := json.Unmarshal([]byte(payload), &ev) == nil
+			restarted := ev.Type == "device_announce" || (ev.Type == "device_interview" && ev.Data.Status == "started")
+			if ok && restarted && ev.Data.Name != "" {
 				h.mu.Lock()
 				h.rejoin[ev.Data.Name] = time.Now()
 				last, has := h.cache["zigbee2mqtt/"+ev.Data.Name]
