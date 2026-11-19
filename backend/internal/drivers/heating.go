@@ -44,6 +44,11 @@ type Heating struct {
 	bridges map[string]bool            // "<base>" -> modbus bridge online
 	zb      zigbeeTracker              // Zigbee2MQTT bridge state / pairing (service window)
 	tests   map[string]json.RawMessage // "<base>" -> last RS-485 line test result
+	// Zigbee devices that just restarted (device_announce = powered up, or availability offline -> online):
+	// their reported state may not match reality yet (a ZBMINIR2 in «following» mode reacts to contact
+	// changes only, so after a power cut it stays OFF with the contact closed). Sent as attribute "rejoined".
+	rejoin map[string]time.Time // friendly name -> when
+	devOn  map[string]bool      // friendly name -> last availability seen live
 }
 
 // VEDA VF-51 over Modbus RTU (manual ch.8, table 8-7.2):
@@ -105,7 +110,7 @@ func NewHeating(url, user, pass string, log *slog.Logger) *Heating {
 // NewJetHubMQTT: same driver for any JetHub broker (Zigbee2MQTT + optional heating bridge).
 func NewJetHubMQTT(name, url, user, pass string, bridge bool, log *slog.Logger) *Heating {
 	h := &Heating{name: name, bridge: bridge, url: url, user: user, pass: pass, log: log.With("driver", name),
-		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}, tests: map[string]json.RawMessage{}, asked: map[string]time.Time{}}
+		avail: map[string]bool{}, state: map[string]string{}, cache: map[string]string{}, vfds: map[string]*vfdState{}, bridges: map[string]bool{}, tests: map[string]json.RawMessage{}, asked: map[string]time.Time{}, rejoin: map[string]time.Time{}, devOn: map[string]bool{}}
 	h.modbusQ = make(chan [3]string, 4096)
 	go func() {
 		for m := range h.modbusQ {
@@ -302,6 +307,23 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 	}
 	if sub, ok := strings.CutPrefix(rest, "bridge/"); ok {
 		h.z2mBridge(sub, payload)
+		if sub == "event" { // a device announced itself = it has just powered up: re-emit its state with the mark
+			var ev struct {
+				Type string `json:"type"`
+				Data struct {
+					Name string `json:"friendly_name"`
+				} `json:"data"`
+			}
+			if json.Unmarshal([]byte(payload), &ev) == nil && ev.Type == "device_announce" && ev.Data.Name != "" {
+				h.mu.Lock()
+				h.rejoin[ev.Data.Name] = time.Now()
+				last, has := h.cache["zigbee2mqtt/"+ev.Data.Name]
+				h.mu.Unlock()
+				if has {
+					h.onZ2M(ev.Data.Name, last, sink)
+				}
+			}
+		}
 		return
 	}
 	if strings.HasSuffix(rest, "/set") || strings.HasSuffix(rest, "/get") {
@@ -309,6 +331,12 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 	}
 	if name, ok := strings.CutSuffix(rest, "/availability"); ok {
 		on := payload == "online" || strings.Contains(payload, `"online"`)
+		h.mu.Lock()
+		if was, seen := h.devOn[name]; seen && !was && on {
+			h.rejoin[name] = time.Now() // was offline while SCADA watched: restarted
+		}
+		h.devOn[name] = on
+		h.mu.Unlock()
 		// power monitor: a relay fed from the monitored line — on the network = powered
 		sink(Update{Ref: "z2m:" + name + "/@power", Value: map[bool]string{true: "on", false: "off"}[on], Available: true})
 		if on { // back online: show its last known state at once
@@ -332,11 +360,18 @@ func (h *Heating) onZ2M(rest, payload string, sink Sink) {
 		return
 	}
 	batt, hasBatt := m["battery"].(float64) // battery-powered device: every property carries the level
+	h.mu.Lock()
+	rejoined := h.rejoin[rest]
+	h.mu.Unlock()
 	for k, v := range m {
 		ref := "z2m:" + rest + "/" + k
 		switch x := v.(type) {
 		case string:
-			sink(Update{Ref: ref, Value: strings.ToLower(x), Available: true})
+			u := Update{Ref: ref, Value: strings.ToLower(x), Available: true}
+			if !rejoined.IsZero() {
+				u.Attrs = map[string]any{"rejoined": float64(rejoined.Unix())}
+			}
+			sink(u)
 		case float64:
 			if strings.HasSuffix(k, "heating_setpoint") { // thermostatic head used as a valve
 				u := trvUpdate("z2m:"+rest+"/trv:"+k, x, m["local_temperature"], h.trvRange(rest, k))

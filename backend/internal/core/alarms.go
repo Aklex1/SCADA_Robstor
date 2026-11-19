@@ -145,6 +145,19 @@ func (a *Alarms) evaluate(ctx context.Context) {
 		if st.Num != nil && r.Below != nil && *st.Num < *r.Below {
 			hit, detail = true, fmt.Sprintf(" (%.1f < %.1f)", *st.Num, *r.Below)
 		}
+		if hit && n.Kind == "power" && strings.EqualFold(r.When, "off") {
+			// the power monitor has just restarted (power cut / lost network): its «off» may be stale — not a
+			// critical alarm but a request to check on site (still sent to Telegram)
+			if rj, ok := st.Attrs["rejoined"].(float64); ok && rj > 0 {
+				back := time.Unix(int64(rj), 0)
+				if st.Changed.IsZero() || st.Changed.Before(back.Add(unconfirmedWindow)) {
+					conds = append(conds, cond{code: "unconfirmed:" + id, severity: "warning", node: id, location: n.Location,
+						delay:   time.Duration(r.DelaySec) * time.Second,
+						message: fmt.Sprintf("%s: питание не подтверждено — датчик перезапускался (пропадало питание или связь), проверьте на месте", n.Name)})
+					continue
+				}
+			}
+		}
 		if hit {
 			msg := r.Message
 			if msg == "" {
@@ -230,6 +243,9 @@ func (a *Alarms) notify(al store.Alarm, cleared bool) {
 // Battery of Zigbee temperature sensors and thermostatic heads (attribute "battery", %): an alarm below
 // BatteryLow, cleared once the battery is above BatteryOK (replaced / charged), so a level wobbling around
 // the threshold does not flap. Sent to Telegram whatever the notification level of the bot.
+// a power monitor reporting «off» within this time after its restart: unconfirmed, not critical
+const unconfirmedWindow = 15 * time.Minute
+
 const (
 	BatteryLow = 15.0
 	BatteryOK  = 20.0

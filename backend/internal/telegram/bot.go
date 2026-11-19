@@ -853,7 +853,8 @@ func (b *Bot) Notify(ctx context.Context, a store.Alarm, cleared bool) {
 		}
 		return
 	}
-	if sevRank[a.Severity] < sevRank[cfg.NotifyMinSeverity] {
+	// «power not confirmed after a restart» is a warning, but somebody has to go and check: always sent
+	if sevRank[a.Severity] < sevRank[cfg.NotifyMinSeverity] && !strings.HasPrefix(a.Code, "unconfirmed:") {
 		return
 	}
 	users, err := b.st.TgUsers(ctx)
