@@ -110,7 +110,7 @@ func setStreetTemp(h *Hub, temp float64) {
 	h.mu.Unlock()
 }
 
-func TestVentTempColdStartAndManualRaise(t *testing.T) {
+func TestVentTempStartsOnlyAtOrBelowSetpoint(t *testing.T) {
 	h, e, drv := newCafeVentTest(t)
 	ctx := context.Background()
 	a := &Automation{
@@ -124,14 +124,23 @@ func TestVentTempColdStartAndManualRaise(t *testing.T) {
 			"vent":      {"cafe.vent.vent_main"},
 			"min_speed": {"cafe.vent.speed_1"},
 		},
-		Params: map[string]any{"setpoint": 10.0, "sensor_timeout": 60.0},
+		Params: map[string]any{"setpoint": -10.0, "hyst": 1.0, "min_time": 0.0, "sensor_timeout": 60.0},
 		Window: &Window{Days: 127, From: "08:00", To: "22:00"},
 	}
 
-	// 1. Cold morning (5 °C <= 10 °C), vent is off and speed was left at 40 Hz:
-	// must set 15 Hz FIRST, then turn vent ON.
-	setStreetTemp(h, 5.0)
+	// 1. Warmer than setpoint (-7.7 °C > -10.0 °C): must stay OFF and send no commands.
+	setStreetTemp(h, -7.7)
 	st := e.runVentTemp(ctx, a)
+	if len(drv.cmds) != 0 {
+		t.Fatalf("must not start at -7.7 °C (above -10.0 °C), got %+v", drv.cmds)
+	}
+	if !strings.Contains(st.Action, "ожидание") {
+		t.Fatalf("expected waiting status at -7.7 °C, got %q", st.Action)
+	}
+
+	// 2. Drops to -10.0 °C (<= setpoint): must select 15 Hz FIRST, then turn vent ON.
+	setStreetTemp(h, -10.0)
+	st = e.runVentTemp(ctx, a)
 	if len(drv.cmds) != 2 {
 		t.Fatalf("expected 2 commands (speed then on), got %+v", drv.cmds)
 	}
@@ -148,7 +157,7 @@ func TestVentTempColdStartAndManualRaise(t *testing.T) {
 		t.Fatalf("expected no manual-mode warnings for preset, got %v", notes)
 	}
 
-	// 2. Administrator raises speed to 40 Hz (even if preset node is in Auto!).
+	// 3. Administrator raises speed to 40 Hz (even if preset node is in Auto).
 	h.mu.Lock()
 	h.modes["cafe.vent.speed_3"] = true
 	h.mu.Unlock()
@@ -159,8 +168,9 @@ func TestVentTempColdStartAndManualRaise(t *testing.T) {
 		t.Fatalf("admin must be able to raise speed preset in Auto, got %v", err)
 	}
 
-	// 3. Next tick while running: automation must NOT reset speed back to 15 Hz.
+	// 4. Next tick at -12 °C: automation must NOT reset speed back to 15 Hz.
 	drv.cmds = nil
+	setStreetTemp(h, -12.0)
 	st = e.runVentTemp(ctx, a)
 	if len(drv.cmds) != 0 {
 		t.Fatalf("must not override manually raised speed while running, got %+v", drv.cmds)
@@ -169,51 +179,40 @@ func TestVentTempColdStartAndManualRaise(t *testing.T) {
 		t.Fatalf("expected status to reflect manual 40 Hz, got %q", st.Action)
 	}
 
-	// 4. Night (outside window): allOff stops vent_main and ignores presets.
+	// 5. Hysteresis band (-9.5 °C, between -10 and -9): keeps running, no flapping.
+	drv.cmds = nil
+	setStreetTemp(h, -9.5)
+	st = e.runVentTemp(ctx, a)
+	if len(drv.cmds) != 0 {
+		t.Fatalf("must stay running in hysteresis band, got %+v", drv.cmds)
+	}
+
+	// 6. Warms above setpoint + hyst (-8.5 °C >= -9.0 °C): turns ventilation OFF.
+	drv.cmds = nil
+	setStreetTemp(h, -8.5)
+	st = e.runVentTemp(ctx, a)
+	if len(drv.cmds) != 1 || drv.cmds[0].ref != "input_boolean.ventiliatsiia" || drv.cmds[0].action != "off" {
+		t.Fatalf("must turn off vent_main when warmed above setpoint+hyst, got %+v", drv.cmds)
+	}
+	if !strings.Contains(st.Action, "ожидание") {
+		t.Fatalf("expected waiting status after turn off, got %q", st.Action)
+	}
+
+	// 7. Cools back down to -11 °C: resets speed back to 15 Hz and turns ON.
+	drv.cmds = nil
+	setStreetTemp(h, -11.0)
+	st = e.runVentTemp(ctx, a)
+	if len(drv.cmds) != 2 || drv.cmds[0].value != "15.00" || drv.cmds[1].action != "on" {
+		t.Fatalf("restart at -11 °C must reset to 15.00 Hz and start, got %+v", drv.cmds)
+	}
+	if st.Action != "работает · 15 Гц" {
+		t.Fatalf("unexpected status on restart: %q", st.Action)
+	}
+
+	// 8. Night (outside window): allOff stops vent_main even at -11 °C.
 	drv.cmds = nil
 	e.allOff(ctx, a)
 	if len(drv.cmds) != 1 || drv.cmds[0].ref != "input_boolean.ventiliatsiia" || drv.cmds[0].action != "off" {
 		t.Fatalf("night shutoff must only turn off vent_main, got %+v", drv.cmds)
-	}
-
-	// 5. Next cold morning: vent_main is off and speed is still 40 Hz -> resets back to 15 Hz and starts.
-	drv.cmds = nil
-	setStreetTemp(h, 3.0)
-	st = e.runVentTemp(ctx, a)
-	if len(drv.cmds) != 2 || drv.cmds[0].value != "15.00" || drv.cmds[1].action != "on" {
-		t.Fatalf("next cold morning must reset to 15.00 Hz and start, got %+v", drv.cmds)
-	}
-	if st.Action != "работает · 15 Гц" {
-		t.Fatalf("unexpected status on next morning: %q", st.Action)
-	}
-}
-
-func TestVentTempWarmStart(t *testing.T) {
-	h, e, drv := newCafeVentTest(t)
-	ctx := context.Background()
-	a := &Automation{
-		ID:       2,
-		Type:     "vent_temp",
-		Name:     "Вентиляция 1 этаж",
-		Location: "cafe",
-		Enabled:  true,
-		Inputs:   map[string]string{"temp": StreetID},
-		Outputs: map[string][]string{
-			"vent":         {"cafe.vent.vent_main"},
-			"min_speed":    {"cafe.vent.speed_1"},
-			"normal_speed": {"cafe.vent.speed_2"},
-		},
-		Params: map[string]any{"setpoint": 10.0, "sensor_timeout": 60.0},
-		Window: &Window{Days: 127, From: "08:00", To: "22:00"},
-	}
-
-	// Warm morning (15 °C > 10 °C): selects normal_speed (30 Hz) and turns vent on.
-	setStreetTemp(h, 15.0)
-	st := e.runVentTemp(ctx, a)
-	if len(drv.cmds) != 2 || drv.cmds[0].value != "30.00" || drv.cmds[1].action != "on" {
-		t.Fatalf("warm start must select normal_speed (30.00) and start, got %+v", drv.cmds)
-	}
-	if st.Action != "работает · 30 Гц" {
-		t.Fatalf("unexpected warm status: %q", st.Action)
 	}
 }

@@ -42,18 +42,20 @@ func init() {
 					Hint: "Вкл — срабатывает и в «Ручном»: после режима вентиляторы вернутся к прежней скорости. Выкл — только в «Авто»."},
 			}},
 		TypeDef{Type: "vent_temp", Title: "Вентиляция по графику и уличной температуре",
-			Description: "В рабочем окне (дни и время) включает вентиляцию, вне окна (ночью) — выключает. Если на улице холоднее уставки (T ≤ порога), при запуске выставляет минимальную скорость; во время работы администратор может вручную поднять скорость (30–40–50 Гц) — автоматика не перебьёт выбор до следующего запуска.",
+			Description: "В рабочем окне (дни и время) включает вентиляцию, когда на улице холоднее уставки (T ≤ порога), и выключает при потеплении до порога + гистерезис. При запуске выставляет минимальную скорость; во время работы администратор может вручную поднять скорость (30–40–50 Гц) — автоматика не перебьёт выбор до следующего запуска. Вне рабочего окна (ночью) вентиляция всегда выключена.",
 			Inputs:      []RoleDef{{Role: "temp", Title: "Датчик температуры (улица)", Kinds: tempKinds}},
 			Outputs: []RoleDef{
 				{Role: "vent", Title: "Вентиляция (Пуск / Стоп)", Kinds: []string{"vent", "fan", "relay"}, Multi: true},
 				{Role: "min_speed", Title: "Минимальная скорость (при холодной улице)", Kinds: []string{"preset"}, Optional: true},
-				{Role: "normal_speed", Title: "Обычная скорость (когда теплее уставки)", Kinds: []string{"preset"}, Optional: true},
 			},
 			Params: []ParamDef{
-				{Key: "setpoint", Title: "Порог уличной температуры", Unit: "°C", Kind: "number", Default: 10.0, Step: 0.5, Min: -40, Max: 40, Operator: true,
-					Hint: "Если T улицы ≤ порога — запуск на минимальной скорости"},
+				{Key: "setpoint", Title: "Порог запуска (T улицы ≤)", Unit: "°C", Kind: "number", Default: -10.0, Step: 0.5, Min: -40, Max: 40, Operator: true,
+					Hint: "Если T улицы ≤ порога — включается на минимальной скорости"},
+				{Key: "hyst", Title: "Гистерезис выключения (+)", Unit: "°C", Kind: "number", Default: 1.0, Step: 0.5, Min: 0, Max: 10,
+					Hint: "Выключается при потеплении до порога + гистерезис"},
+				{Key: "min_time", Title: "Мин. время между переключениями", Unit: "мин", Kind: "number", Default: 5.0, Step: 1, Min: 0, Max: 60},
 				{Key: "sensor_timeout", Title: "Таймаут датчика", Unit: "мин", Kind: "number", Default: 60.0, Step: 5,
-					Hint: "Если нет данных датчика дольше таймаута — безопасный запуск на минимальной скорости"},
+					Hint: "Если нет данных датчика дольше таймаута — состояние не меняется"},
 			}},
 	)
 }
@@ -318,72 +320,107 @@ func manualSince(h *Hub, ids []string, t time.Time) bool {
 	return false
 }
 
-// runVentTemp: scheduled ventilation with outdoor-temperature startup speed.
-// Inside the working window: starts stopped ventilation units; if outdoor T <= setpoint
-// (or sensor is unavailable), selects min_speed (e.g. 15 Hz) BEFORE starting.
-// Once running, speed is never overwritten so an administrator can raise it (30/40/50 Hz) freely.
-// Outside the working window (night): Engine.tick calls allOff(), stopping ventilation.
+// runVentTemp: scheduled ventilation triggered when outdoor temperature drops to/below setpoint.
+// Inside the working window:
+//   - when T <= setpoint: selects min_speed (e.g. 15 Hz) BEFORE turning stopped ventilation units ON;
+//     once running, speed is never overwritten so an administrator can raise it (30/40/50 Hz) freely;
+//   - when T >= setpoint + hyst: turns ventilation OFF (respecting min_time).
+// Outside the working window (night): Engine.tick calls allOff(), stopping ventilation immediately.
 func (e *Engine) runVentTemp(ctx context.Context, a *Automation) AutoStatus {
 	pr := a.Params
-	sp := num(pr, "setpoint", 10)
+	sp := num(pr, "setpoint", -10)
+	hyst := num(pr, "hyst", 1)
+	minMin := num(pr, "min_time", 5)
 	st := AutoStatus{SP: &sp}
 	if s, _ := e.hub.State(a.Inputs["temp"]); s.Num != nil {
 		v := *s.Num
 		st.Value = &v
 	}
-	t, fresh := e.input(a, "temp", num(pr, "sensor_timeout", 60))
-	cold := !fresh || t <= sp
-	if !fresh {
-		st.Warning = "нет данных датчика — безопасный запуск на минимальной скорости"
-	}
 
 	vents := a.Outputs["vent"]
 	minSpeed := first(a.Outputs["min_speed"])
-	normSpeed := first(a.Outputs["normal_speed"])
 
-	needStart := false
-	running := 0
-	for _, id := range vents {
-		if _, s, ok := e.canCommand(id); ok && s.Value != "on" {
-			needStart = true
-		}
-		if s, _ := e.hub.State(id); s.Value == "on" {
-			running++
-		}
-	}
-
-	if needStart {
-		speedID := normSpeed
-		why := fmt.Sprintf("график (T=%.1f° > %.1f°)", t, sp)
-		if cold {
-			speedID = minSpeed
-			if fresh {
-				why = fmt.Sprintf("график (T=%.1f° ≤ %.1f°, мин. скорость)", t, sp)
-			} else {
-				why = "график (нет данных датчика, мин. скорость)"
-			}
-		}
-		// Set startup speed first (allowed even when preset buttons stay in Manual for admin overrides).
-		if speedID != "" {
-			if ps, ok := e.canCommandAny(speedID, true); ok && ps.Value != "on" {
-				e.command(ctx, speedID, drivers.Command{Action: "on"}, why)
-			}
-		}
-		for _, id := range vents {
-			e.switchOnOff(ctx, id, true, 0, true, why)
-		}
-		running = 0
+	t, fresh := e.input(a, "temp", num(pr, "sensor_timeout", 60))
+	if !fresh {
+		st.Warning = "нет данных датчика — состояние не меняется"
+		running := 0
 		for _, id := range vents {
 			if s, _ := e.hub.State(id); s.Value == "on" {
 				running++
 			}
+		}
+		if running > 0 {
+			if curSpeed := e.activePresetLabel(vents); curSpeed != "" {
+				st.Action = fmt.Sprintf("работает · %s", curSpeed)
+			} else {
+				st.Action = "работает"
+			}
+		} else {
+			st.Action = "ожидание"
+		}
+		return st
+	}
+
+	want := ""
+	switch {
+	case t <= sp:
+		want = "on"
+	case t >= sp+hyst:
+		want = "off"
+	}
+
+	needStart := false
+	if want == "on" {
+		for _, id := range vents {
+			if _, s, ok := e.canCommand(id); ok && s.Value != "on" && e.pauseLeft(id, s, minMin) <= 0 {
+				needStart = true
+			}
+		}
+		if needStart {
+			why := fmt.Sprintf("T=%.1f° ≤ %.1f° (мин. скорость)", t, sp)
+			// Set startup min speed first (allowed even when preset buttons stay in Manual for admin overrides).
+			if minSpeed != "" {
+				if ps, ok := e.canCommandAny(minSpeed, true); ok && ps.Value != "on" {
+					e.command(ctx, minSpeed, drivers.Command{Action: "on"}, why)
+				}
+			}
+		}
+		why := fmt.Sprintf("T=%.1f° ≤ %.1f°", t, sp)
+		for _, id := range vents {
+			e.switchOnOff(ctx, id, true, minMin, false, why)
+			if n := e.hub.P().Nodes[id]; n != nil && e.hub.IsAuto(id) && e.hub.ControlEnabled(n.Segment) {
+				if s, _ := e.hub.State(id); s.Available && s.Value != "on" {
+					if left := e.pauseLeft(id, s, minMin); left > 0 {
+						st.Warning = fmt.Sprintf("переключение через %.0f мин (мин. время)", left+0.5)
+					}
+				}
+			}
+		}
+	} else if want == "off" {
+		why := fmt.Sprintf("T=%.1f° ≥ %.1f°", t, sp+hyst)
+		for _, id := range vents {
+			e.switchOnOff(ctx, id, false, minMin, false, why)
+			if n := e.hub.P().Nodes[id]; n != nil && e.hub.IsAuto(id) && e.hub.ControlEnabled(n.Segment) {
+				if s, _ := e.hub.State(id); s.Available && s.Value != "off" {
+					if left := e.pauseLeft(id, s, minMin); left > 0 {
+						st.Warning = fmt.Sprintf("переключение через %.0f мин (мин. время)", left+0.5)
+					}
+				}
+			}
+		}
+	}
+
+	running := 0
+	for _, id := range vents {
+		if s, _ := e.hub.State(id); s.Value == "on" {
+			running++
 		}
 	}
 
 	curSpeed := e.activePresetLabel(vents)
 	switch {
 	case running > 0 && curSpeed != "":
-		if cold && minSpeed != "" {
+		if minSpeed != "" {
 			if ms, _ := e.hub.State(minSpeed); ms.Available && ms.Value != "on" {
 				st.Action = fmt.Sprintf("работает · %s (поднята вручную)", curSpeed)
 				return st
@@ -395,7 +432,7 @@ func (e *Engine) runVentTemp(ctx context.Context, a *Automation) AutoStatus {
 	case needStart:
 		st.Action = "запуск…"
 	default:
-		st.Action = "остановлена"
+		st.Action = fmt.Sprintf("ожидание (запуск при T ≤ %.1f°)", sp)
 	}
 	return st
 }
@@ -463,7 +500,7 @@ func (e *Engine) seedCafeVent(ctx context.Context) {
 		Enabled:  true,
 		Inputs:   map[string]string{"temp": StreetID},
 		Outputs:  outs,
-		Params:   map[string]any{"setpoint": 10.0, "sensor_timeout": 60.0},
+		Params:   map[string]any{"setpoint": -10.0, "hyst": 1.0, "min_time": 5.0, "sensor_timeout": 60.0},
 		Window:   &Window{Days: 127, From: "08:00", To: "22:00"},
 	}
 	if _, err := e.hub.Store.InsertAutomation(ctx, a, "system"); err != nil {
