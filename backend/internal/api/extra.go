@@ -140,6 +140,40 @@ func (a *API) automationParams(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+func (a *API) automationWindow(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Window *core.Window `json:"window"`
+	}
+	if decode(r, &req) != nil {
+		fail(w, 400, "неверный запрос")
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	sc, plant := a.scopeOf(r), a.Hub.P()
+	for _, x := range a.Auto.Info() {
+		if x.ID != id {
+			continue
+		}
+		if !sc.loc(x.Location) {
+			fail(w, 403, "сценарий вне вашей зоны ответственности")
+			return
+		}
+		for _, ids := range x.Outputs {
+			for _, nid := range ids {
+				if n := plant.Nodes[nid]; n != nil && !sc.sysOK(n.System) {
+					fail(w, 403, sysDenied(n.System))
+					return
+				}
+			}
+		}
+	}
+	if err := a.Auto.PatchWindow(r.Context(), actor(r), id, req.Window); err != nil {
+		autoErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 func (a *API) automationDelete(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err := a.Auto.Delete(r.Context(), actor(r), id); err != nil {

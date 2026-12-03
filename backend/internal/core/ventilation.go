@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"scada/internal/drivers"
@@ -38,6 +40,20 @@ func init() {
 				{Key: "minutes", Title: "Длительность режима", Unit: "мин", Kind: "number", Default: 60.0, Step: 5, Min: 1, Max: 480, Operator: true},
 				{Key: "any_mode", Title: "Форсировать вентиляцию при включении гриля в любом режиме", Kind: "bool", Default: false, Operator: true,
 					Hint: "Вкл — срабатывает и в «Ручном»: после режима вентиляторы вернутся к прежней скорости. Выкл — только в «Авто»."},
+			}},
+		TypeDef{Type: "vent_temp", Title: "Вентиляция по графику и уличной температуре",
+			Description: "В рабочем окне (дни и время) включает вентиляцию, вне окна (ночью) — выключает. Если на улице холоднее уставки (T ≤ порога), при запуске выставляет минимальную скорость; во время работы администратор может вручную поднять скорость (30–40–50 Гц) — автоматика не перебьёт выбор до следующего запуска.",
+			Inputs:      []RoleDef{{Role: "temp", Title: "Датчик температуры (улица)", Kinds: tempKinds}},
+			Outputs: []RoleDef{
+				{Role: "vent", Title: "Вентиляция (Пуск / Стоп)", Kinds: []string{"vent", "fan", "relay"}, Multi: true},
+				{Role: "min_speed", Title: "Минимальная скорость (при холодной улице)", Kinds: []string{"preset"}, Optional: true},
+				{Role: "normal_speed", Title: "Обычная скорость (когда теплее уставки)", Kinds: []string{"preset"}, Optional: true},
+			},
+			Params: []ParamDef{
+				{Key: "setpoint", Title: "Порог уличной температуры", Unit: "°C", Kind: "number", Default: 10.0, Step: 0.5, Min: -40, Max: 40, Operator: true,
+					Hint: "Если T улицы ≤ порога — запуск на минимальной скорости"},
+				{Key: "sensor_timeout", Title: "Таймаут датчика", Unit: "мин", Kind: "number", Default: 60.0, Step: 5,
+					Hint: "Если нет данных датчика дольше таймаута — безопасный запуск на минимальной скорости"},
 			}},
 	)
 }
@@ -300,4 +316,160 @@ func manualSince(h *Hub, ids []string, t time.Time) bool {
 		}
 	}
 	return false
+}
+
+// runVentTemp: scheduled ventilation with outdoor-temperature startup speed.
+// Inside the working window: starts stopped ventilation units; if outdoor T <= setpoint
+// (or sensor is unavailable), selects min_speed (e.g. 15 Hz) BEFORE starting.
+// Once running, speed is never overwritten so an administrator can raise it (30/40/50 Hz) freely.
+// Outside the working window (night): Engine.tick calls allOff(), stopping ventilation.
+func (e *Engine) runVentTemp(ctx context.Context, a *Automation) AutoStatus {
+	pr := a.Params
+	sp := num(pr, "setpoint", 10)
+	st := AutoStatus{SP: &sp}
+	if s, _ := e.hub.State(a.Inputs["temp"]); s.Num != nil {
+		v := *s.Num
+		st.Value = &v
+	}
+	t, fresh := e.input(a, "temp", num(pr, "sensor_timeout", 60))
+	cold := !fresh || t <= sp
+	if !fresh {
+		st.Warning = "нет данных датчика — безопасный запуск на минимальной скорости"
+	}
+
+	vents := a.Outputs["vent"]
+	minSpeed := first(a.Outputs["min_speed"])
+	normSpeed := first(a.Outputs["normal_speed"])
+
+	needStart := false
+	running := 0
+	for _, id := range vents {
+		if _, s, ok := e.canCommand(id); ok && s.Value != "on" {
+			needStart = true
+		}
+		if s, _ := e.hub.State(id); s.Value == "on" {
+			running++
+		}
+	}
+
+	if needStart {
+		speedID := normSpeed
+		why := fmt.Sprintf("график (T=%.1f° > %.1f°)", t, sp)
+		if cold {
+			speedID = minSpeed
+			if fresh {
+				why = fmt.Sprintf("график (T=%.1f° ≤ %.1f°, мин. скорость)", t, sp)
+			} else {
+				why = "график (нет данных датчика, мин. скорость)"
+			}
+		}
+		// Set startup speed first (allowed even when preset buttons stay in Manual for admin overrides).
+		if speedID != "" {
+			if ps, ok := e.canCommandAny(speedID, true); ok && ps.Value != "on" {
+				e.command(ctx, speedID, drivers.Command{Action: "on"}, why)
+			}
+		}
+		for _, id := range vents {
+			e.switchOnOff(ctx, id, true, 0, true, why)
+		}
+		running = 0
+		for _, id := range vents {
+			if s, _ := e.hub.State(id); s.Value == "on" {
+				running++
+			}
+		}
+	}
+
+	curSpeed := e.activePresetLabel(vents)
+	switch {
+	case running > 0 && curSpeed != "":
+		if cold && minSpeed != "" {
+			if ms, _ := e.hub.State(minSpeed); ms.Available && ms.Value != "on" {
+				st.Action = fmt.Sprintf("работает · %s (поднята вручную)", curSpeed)
+				return st
+			}
+		}
+		st.Action = fmt.Sprintf("работает · %s", curSpeed)
+	case running > 0:
+		st.Action = "работает"
+	case needStart:
+		st.Action = "запуск…"
+	default:
+		st.Action = "остановлена"
+	}
+	return st
+}
+
+// activePresetLabel returns the formatted label of the active speed preset in the same segment (e.g. "15 Гц").
+func (e *Engine) activePresetLabel(vents []string) string {
+	p := e.hub.P()
+	for _, id := range vents {
+		n := p.Nodes[id]
+		if n == nil {
+			continue
+		}
+		seg := p.Segments[n.Segment]
+		if seg == nil {
+			continue
+		}
+		for _, x := range seg.Nodes {
+			if x.Kind != "preset" {
+				continue
+			}
+			if s, ok := e.hub.State(x.FullID); ok && s.Value == "on" {
+				opt := x.Option
+				if f, err := strconv.ParseFloat(opt, 64); err == nil {
+					opt = strconv.FormatFloat(f, 'f', -1, 64)
+				}
+				if x.Unit != "" {
+					return opt + " " + x.Unit
+				}
+				return opt
+			}
+		}
+	}
+	return ""
+}
+
+// seedCafeVent creates the 1st-floor (cafe) ventilation scenario once on first run after upgrade,
+// unless an admin has already created a scenario targeting cafe.vent.vent_main.
+func (e *Engine) seedCafeVent(ctx context.Context) {
+	const key = "seed:2026-12-03:cafe-vent-temp"
+	var done bool
+	if found, _ := e.hub.Store.GetSetting(ctx, key, &done); found {
+		return
+	}
+	p := e.hub.P()
+	if p.Nodes["cafe.vent.vent_main"] == nil {
+		return
+	}
+	if rows, err := e.hub.Store.Automations(ctx); err == nil {
+		for _, r := range rows {
+			var existing Automation
+			if json.Unmarshal(r.Spec, &existing) == nil && containsOut(&existing, "cafe.vent.vent_main") {
+				_ = e.hub.Store.SetSetting(ctx, key, true, "system")
+				return
+			}
+		}
+	}
+	outs := map[string][]string{"vent": {"cafe.vent.vent_main"}}
+	if p.Nodes["cafe.vent.speed_1"] != nil {
+		outs["min_speed"] = []string{"cafe.vent.speed_1"}
+	}
+	a := Automation{
+		Type:     "vent_temp",
+		Name:     "Вентиляция 1 этаж",
+		Location: "cafe",
+		Enabled:  true,
+		Inputs:   map[string]string{"temp": StreetID},
+		Outputs:  outs,
+		Params:   map[string]any{"setpoint": 10.0, "sensor_timeout": 60.0},
+		Window:   &Window{Days: 127, From: "08:00", To: "22:00"},
+	}
+	if _, err := e.hub.Store.InsertAutomation(ctx, a, "system"); err != nil {
+		e.log.Error("seed cafe vent", "err", err)
+		return
+	}
+	_ = e.hub.Store.SetSetting(ctx, key, true, "system")
+	e.log.Info("seeded: cafe ventilation scenario")
 }

@@ -144,9 +144,10 @@ export default function SegmentPlan({ segment, onSelect, selected, editing, drag
   };
   const onClick = (n) => {
     if (drag?.justDropped()) return;
-    // speed buttons act at once when switching is possible (manual mode, control unlocked, online)
+    // speed buttons act at once when switching is possible (manual mode — or operator/admin override even in Auto)
     const st = states[n.full_id];
-    if (n.kind === "preset" && !editing && can(user, "user") && canSys(user, n.system) && control[n.segment] && !modes[n.full_id] && st?.available) {
+    const presetOp = n.kind === "preset" && can(user, "operator");
+    if (n.kind === "preset" && !editing && can(user, "user") && canSys(user, n.system) && control[n.segment] && (!modes[n.full_id] || presetOp) && st?.available) {
       if (st.value !== "on") act.command(n.full_id, "on");
       return;
     }
