@@ -1,6 +1,6 @@
 // Automation scenarios: location cards, generic editor (built from the type catalogue), admin page.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { api, DAYS, PRESETS } from "../api.js";
+import { api, daysLabel, DAYS, PRESETS } from "../api.js";
 import { can, canSys, coolBan, displayName, useStore } from "../store.jsx";
 import ModeSwitch, { aggregateMode } from "./ModeSwitch.jsx";
 
@@ -105,7 +105,9 @@ function Card({ a, td }) {
   const ban = a.type === "ac" ? (a.outputs?.climate || []).map((id) => coolBan(season, id)).find(Boolean) : null;
   const ids = outIds(a).filter((id) => nodes[id] && nodes[id].kind !== "sensor" && nodes[id].kind !== "power");
   const isOp = can(user, "operator") && ids.every((id) => canSys(user, nodes[id].system));
-  const modeIds = a.type === "ac" ? (a.outputs.climate || []) : ids;
+  const modeIds = a.type === "ac" ? (a.outputs.climate || [])
+    : a.type === "vent_temp" ? (a.outputs.vent || [])
+    : ids;
   const mode = aggregateMode(modeIds, modes);
   const st = a.status || {};
   const opParams = (td?.params || []).filter((p) => p.operator);
@@ -142,6 +144,7 @@ function Card({ a, td }) {
         </div>
       ) : null)}
       {level && <div className="muted" style={{ fontSize: 12 }}>{level}</div>}
+      {a.window?.days ? <div className="muted" style={{ fontSize: 12 }}>График: {daysLabel(a.window.days)} · {a.window.from}–{a.window.to}</div> : null}
       <div className="row" style={{ justifyContent: "space-between" }}>
         <ModeSwitch small value={mode} disabled={!isOp || !modeIds.length} onChange={(v) => act.groupMode(modeIds, v, `сценарий «${a.name}»`)} />
         <span className="muted" style={{ textAlign: "right" }}>{a.enabled ? (st.action || "—") : "сценарий выключен"}</span>
@@ -257,7 +260,7 @@ function LevelsEditor({ value, onChange, disabled }) {
 // ---------------------------------------------------------------- editor
 
 export function AutomationEditor({ initial, onClose }) {
-  const { autoTypes, plant, toast, user } = useStore();
+  const { autoTypes, plant, nodes, toast, user } = useStore();
   const isAdmin = can(user, "admin");
   const [a, setA] = useState(() => JSON.parse(JSON.stringify(initial)));
   const [busy, setBusy] = useState(false);
@@ -268,13 +271,30 @@ export function AutomationEditor({ initial, onClose }) {
   const setOut = (role, v) => setA({ ...a, outputs: { ...a.outputs, [role]: v } });
   const setP = (k, v) => setA({ ...a, params: { ...a.params, [k]: v } });
   const win = a.window && a.window.days ? a.window : null;
+  const ids = outIds(a).filter((id) => nodes[id] && nodes[id].kind !== "sensor" && nodes[id].kind !== "power");
+  const canOpEdit = !isAdmin && !!a.id && can(user, "operator") && ids.every((id) => canSys(user, nodes[id].system));
+  const canEditWin = isAdmin || canOpEdit;
 
   const save = async () => {
     setBusy(true);
     try {
-      const body = { ...a, params: Object.fromEntries(Object.entries(a.params || {})) };
-      await api(a.id ? `/api/automations/${a.id}` : "/api/automations", { method: a.id ? "PUT" : "POST", body });
-      toast("Сценарий сохранён");
+      if (isAdmin) {
+        const body = { ...a, params: Object.fromEntries(Object.entries(a.params || {})) };
+        await api(a.id ? `/api/automations/${a.id}` : "/api/automations", { method: a.id ? "PUT" : "POST", body });
+        toast("Сценарий сохранён");
+      } else if (canOpEdit) {
+        const opPatch = {};
+        for (const p of (td?.params || [])) {
+          if (p.operator && a.params?.[p.key] !== initial.params?.[p.key]) opPatch[p.key] = a.params?.[p.key];
+        }
+        if (Object.keys(opPatch).length) {
+          await api(`/api/automations/${a.id}/params`, { method: "PATCH", body: opPatch });
+        }
+        if (JSON.stringify(a.window || null) !== JSON.stringify(initial.window || null)) {
+          await api(`/api/automations/${a.id}/window`, { method: "PUT", body: { window: a.window || null } });
+        }
+        toast("Настройки сохранены");
+      }
       onClose();
     } catch (e) { toast(e.message, "error"); }
     setBusy(false);
@@ -322,46 +342,49 @@ export function AutomationEditor({ initial, onClose }) {
 
       <h3>Параметры</h3>
       <div className="form-grid">
-        {(td.params || []).map((p) => (
+        {(td.params || []).map((p) => {
+          const pDis = !isAdmin && !(canOpEdit && p.operator);
+          return (
           <label key={p.key} style={p.kind === "levels" ? { gridColumn: "1 / -1" } : undefined}>
             {p.title}{p.unit ? `, ${p.unit}` : ""}
             {p.kind === "number" && <input type="number" step={p.step || 0.1} value={a.params?.[p.key] ?? p.default}
-              disabled={d && !p.operator} onChange={(e) => setP(p.key, e.target.value === "" ? p.default : Number(e.target.value))} />}
+              disabled={pDis} onChange={(e) => setP(p.key, e.target.value === "" ? p.default : Number(e.target.value))} />}
             {p.kind === "text" && <input value={a.params?.[p.key] ?? p.default} disabled={d} onChange={(e) => setP(p.key, e.target.value)} />}
             {p.kind === "bool" && <input type="checkbox" className="toggle" checked={!!(a.params?.[p.key] ?? p.default)}
-              disabled={d && !p.operator} onChange={(e) => setP(p.key, e.target.checked)} />}
+              disabled={pDis} onChange={(e) => setP(p.key, e.target.checked)} />}
             {p.kind === "select" && (
-              <select value={a.params?.[p.key] ?? p.default} disabled={d && !p.operator} onChange={(e) => setP(p.key, e.target.value)}>
+              <select value={a.params?.[p.key] ?? p.default} disabled={pDis} onChange={(e) => setP(p.key, e.target.value)}>
                 {p.options.map((o) => <option key={o.value} value={o.value}>{o.title}</option>)}
               </select>)}
             {p.kind === "levels" && <LevelsEditor value={a.params?.[p.key] ?? p.default} disabled={d} onChange={(v) => setP(p.key, v)} />}
             {p.hint && <span className="muted" style={{ fontSize: 11 }}>{p.hint}</span>}
           </label>
-        ))}
+          );
+        })}
       </div>
 
-      <h3>Окно работы</h3>
+      <h3>Окно работы (график)</h3>
       <label className="row" style={{ gap: 8 }}>
-        <input type="checkbox" checked={!!win} disabled={d}
-          onChange={(e) => set("window", e.target.checked ? { days: 31, from: "08:00", to: "22:00" } : null)} />
-        работать только по расписанию (вне окна устройства сценария выключаются)
+        <input type="checkbox" checked={!!win} disabled={!canEditWin}
+          onChange={(e) => set("window", e.target.checked ? { days: 127, from: "08:00", to: "22:00" } : null)} />
+        работать только по расписанию (вне окна / ночью устройства сценария выключаются)
       </label>
       {win && (
         <div style={{ display: "grid", gap: 8 }}>
           <div className="daypick">
-            {Object.entries(PRESETS).map(([k, v]) => <button key={k} className={win.days === v ? "sel" : ""} disabled={d} onClick={() => set("window", { ...win, days: v })}>{k}</button>)}
-            {DAYS.map((dd, i) => <button key={dd} className={win.days & (1 << i) ? "sel" : ""} disabled={d} onClick={() => set("window", { ...win, days: win.days ^ (1 << i) })}>{dd}</button>)}
+            {Object.entries(PRESETS).map(([k, v]) => <button key={k} className={win.days === v ? "sel" : ""} disabled={!canEditWin} onClick={() => set("window", { ...win, days: v })}>{k}</button>)}
+            {DAYS.map((dd, i) => <button key={dd} className={win.days & (1 << i) ? "sel" : ""} disabled={!canEditWin} onClick={() => set("window", { ...win, days: win.days ^ (1 << i) })}>{dd}</button>)}
           </div>
           <div className="row">
-            <span className="muted">с</span><input type="time" value={win.from} disabled={d} onChange={(e) => set("window", { ...win, from: e.target.value })} />
-            <span className="muted">до</span><input type="time" value={win.to} disabled={d} onChange={(e) => set("window", { ...win, to: e.target.value })} />
+            <span className="muted">с</span><input type="time" value={win.from} disabled={!canEditWin} onChange={(e) => set("window", { ...win, from: e.target.value })} />
+            <span className="muted">до</span><input type="time" value={win.to} disabled={!canEditWin} onChange={(e) => set("window", { ...win, to: e.target.value })} />
           </div>
         </div>
       )}
 
       <div className="row" style={{ marginTop: 14 }}>
-        {isAdmin && <button className="primary" disabled={busy} onClick={save}>{busy ? "Сохраняю…" : "Сохранить"}</button>}
-        <button onClick={onClose}>{isAdmin ? "Отмена" : "Закрыть"}</button>
+        {canEditWin && <button className="primary" disabled={busy} onClick={save}>{busy ? "Сохраняю…" : "Сохранить"}</button>}
+        <button onClick={onClose}>{canEditWin ? "Отмена" : "Закрыть"}</button>
         <span className="grow" style={{ flex: 1 }} />
         {isAdmin && a.id && <button className="danger" onClick={del}>Удалить сценарий</button>}
       </div>
@@ -403,6 +426,7 @@ export function AutomationsPage() {
     const td = autoTypes.find((t) => t.type === newType);
     if (!td) return;
     setEdit({ id: 0, type: td.type, name: "", location: locs[0]?.id, enabled: false, inputs: {}, outputs: {},
+      window: td.type === "vent_temp" ? { days: 127, from: "08:00", to: "22:00" } : null,
       params: Object.fromEntries((td.params || []).map((p) => [p.key, p.default])) });
   };
 

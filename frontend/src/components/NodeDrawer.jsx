@@ -432,12 +432,13 @@ export default function NodeDrawer({ id, onClose }) {
   const isOp = can(user, "operator") && sysOK; // modes, schedules
   const canCmd = can(user, "user") && sysOK;   // switching
   const segName = plant.floors.flatMap((f) => f.locations).flatMap((l) => l.segments).find((s) => s.full_id === node.segment)?.name;
-  const cmdDisabled = !canCmd || !unlocked || auto || !st?.available;
+  const presetOverride = node.kind === "preset" && isOp;
+  const cmdDisabled = !canCmd || !unlocked || (auto && !presetOverride) || !st?.available;
   let why = "";
   if (!sysOK) why = `Нет прав на управление системой «${SYSTEMS_RU[node.system] || node.system}».`;
   else if (!canCmd) why = "Недостаточно прав (роль «наблюдатель»).";
   else if (!unlocked) why = "Управление этим сегментом заблокировано администратором.";
-  else if (auto) why = "Узел в режиме «Авто» — для ручного управления переключите в «Ручной».";
+  else if (auto && !presetOverride) why = "Узел в режиме «Авто» — для ручного управления переключите в «Ручной».";
   else if (!st?.available) why = "Нет связи с устройством.";
 
   return (

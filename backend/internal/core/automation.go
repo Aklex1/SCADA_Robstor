@@ -250,6 +250,7 @@ func (e *Engine) Run(ctx context.Context) {
 	e.seedKitchenExhaust(ctx)
 	e.seedKitchenTopics(ctx)
 	e.seedKitchenControllers(ctx)
+	e.seedCafeVent(ctx)
 	if err := e.load(ctx); err != nil {
 		e.log.Error("load", "err", err)
 	}
@@ -535,6 +536,35 @@ func (e *Engine) PatchParams(ctx context.Context, actor Actor, id int64, params 
 	return nil
 }
 
+// PatchWindow: operator/admin update of the working schedule (days + from/to).
+func (e *Engine) PatchWindow(ctx context.Context, actor Actor, id int64, win *Window) error {
+	a := e.get(id)
+	if a == nil {
+		return ErrUnknownNode
+	}
+	if win != nil && win.Days == 0 {
+		win = nil
+	}
+	a.Window = win
+	if err := e.validate(a); err != nil {
+		return err
+	}
+	if err := e.hub.Store.UpdateAutomation(ctx, id, a, actor.User); err != nil {
+		return err
+	}
+	if err := e.load(ctx); err != nil {
+		return err
+	}
+	msg := fmt.Sprintf("«%s»: график работы отключён", a.Name)
+	if win != nil {
+		msg = fmt.Sprintf("«%s»: график работы %s–%s (дни %d)", a.Name, win.From, win.To, win.Days)
+	}
+	e.journal(ctx, actor, a.Location, msg, win)
+	e.hub.Publish(Event{Type: "automations", Data: e.Info()})
+	e.Kick()
+	return nil
+}
+
 func (e *Engine) Delete(ctx context.Context, actor Actor, id int64) error {
 	a := e.get(id)
 	if a == nil {
@@ -590,6 +620,8 @@ func (e *Engine) tick(ctx context.Context) {
 				st = e.runThreshold(ctx, a)
 			case "vent_schedule":
 				st = e.runVentSchedule(ctx, a)
+			case "vent_temp":
+				st = e.runVentTemp(ctx, a)
 			case "tg_notify":
 				st = e.runTgNotify(ctx, a, now)
 			}
@@ -739,18 +771,22 @@ func (e *Engine) notes(a *Automation) []string {
 	p := e.hub.P()
 	var offline, manual, locked []string
 	all := 0
-	for _, ids := range a.Outputs {
+	for role, ids := range a.Outputs {
+		// vent_temp speed presets are deliberately left in Manual so an administrator can raise speed (30/40/50 Hz)
+		presetFree := a.Type == "vent_temp" && (role == "min_speed" || role == "normal_speed")
 		for _, id := range ids {
 			n := p.Nodes[id]
 			if n == nil {
 				offline = append(offline, id+" (удалено)")
 				continue
 			}
-			all++
+			if !presetFree {
+				all++
+			}
 			s, _ := e.hub.State(id)
 			if !s.Available {
 				offline = append(offline, n.Name)
-			} else if !e.hub.IsAuto(id) {
+			} else if !e.hub.IsAuto(id) && !presetFree {
 				manual = append(manual, n.Name)
 			}
 			if !e.hub.ControlEnabled(n.Segment) {

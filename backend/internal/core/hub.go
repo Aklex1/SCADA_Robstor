@@ -605,7 +605,10 @@ func (h *Hub) Command(ctx context.Context, a Actor, nodeID string, c drivers.Com
 		return ErrLocked
 	}
 	if (a.Source == "ui" || a.Source == "telegram" || a.Source == "voice" || a.Source == "widget") && h.IsAuto(nodeID) {
-		return ErrAutoMode
+		// Administrators/operators may raise ventilation speed presets (30/40/50 Hz) even while in Auto.
+		if !(n.Kind == "preset" && isOperatorRole(a.Role)) {
+			return ErrAutoMode
+		}
 	}
 	if h.CommandGuard != nil {
 		if err := h.CommandGuard(n, &c); err != nil {
@@ -672,6 +675,10 @@ func (h *Hub) ManualAt(nodeID string) time.Time {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.manualAt[nodeID]
+}
+
+func isOperatorRole(role string) bool {
+	return role == "admin" || role == "building_admin" || role == "location_admin" || role == "operator"
 }
 
 func actionRU(a string) string {
